@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { deriveVisitorPreview, projectVisitorPose } from '../client/src/visitor-preview.js';
+import { deriveVisitorPreview, projectVisitorPose, rosterPreview } from '../client/src/visitor-preview.js';
 
 const makeVisitor = (overrides = {}) => ({
   version: 1,
@@ -46,13 +46,15 @@ test('derives a render-only projection only from a current acknowledged visitor 
 test('exposes a settled interaction only when its scoped host acknowledgment is present', () => {
   const visitor = makeVisitor({
     lastTrace: { ...makeVisitor().lastTrace, action: 'interact', objectId: 'gentle-patch-a' },
-    lastInteraction: { individualId: 'fly-a', visitEpoch: 'epoch-a-1', frameId: 12, sequence: 4,
+    lastInteraction: { individualId: 'fly-a', individualSessionId: 'runtime-a', visitEpoch: 'epoch-a-1', frameId: 12, sequence: 4,
       objectId: 'gentle-patch-a', effect: 'settle', pose: { x: 0.6, z: -0.4, yaw: 1.2 } },
   });
   const preview = deriveVisitorPreview(visitor);
   assert.equal(preview.action, 'interact');
   assert.deepEqual(preview.interaction, { objectId: 'gentle-patch-a', effect: 'settle', frameId: 12, sequence: 4 });
   assert.equal(Object.hasOwn(preview, 'targetCoordinates'), false);
+  visitor.lastInteraction.individualSessionId = 'prior-runtime';
+  assert.equal(deriveVisitorPreview(visitor).available, false);
 });
 
 test('rejects stale, mismatched, malformed, and non-visiting traces', () => {
@@ -65,7 +67,7 @@ test('rejects stale, mismatched, malformed, and non-visiting traces', () => {
     makeVisitor({ lastTrace: { ...makeVisitor().lastTrace, pose: { x: 3, z: 0, yaw: 0 } } }),
     makeVisitor({ lastTrace: { ...makeVisitor().lastTrace, action: 'interact', objectId: 'gentle-patch-a' } }),
     makeVisitor({ lastTrace: { ...makeVisitor().lastTrace, action: 'interact', objectId: 'gentle-patch-a' },
-      lastInteraction: { individualId: 'fly-a', visitEpoch: 'epoch-a-1', frameId: 12, sequence: 4,
+      lastInteraction: { individualId: 'fly-a', individualSessionId: 'runtime-a', visitEpoch: 'epoch-a-1', frameId: 12, sequence: 4,
         objectId: 'gentle-patch-a', effect: 'settle', pose: { x: 0.7, z: -0.4, yaw: 1.2 } } }),
     makeVisitor({ lastTrace: { ...makeVisitor().lastTrace, visitEpoch: 'epoch-a-0' } }),
   ];
@@ -73,6 +75,25 @@ test('rejects stale, mismatched, malformed, and non-visiting traces', () => {
     const preview = deriveVisitorPreview(visitor);
     assert.equal(preview.available, false);
     assert.equal(preview.renderOnly, true);
+  }
+});
+
+test('each observer binds the complete roster scope, its own frame order and the remaining lease', () => {
+  const scope = { individualId: 'fly-a', sessionId: 'runtime-a', worldId: 'patch', visitGeneration: 2, visitEpoch: 'epoch-a-1' };
+  const visitor = makeVisitor({ worldId: 'patch', visitGeneration: 2, expiresAt: 1250 });
+  const response = { visitor, readAtMs: 1000 };
+  const frame = rosterPreview(scope, response, 50, 12);
+  assert.equal(frame.remainingMs, 200);
+  assert.equal(frame.preview.frameId, 12, 'a paused visitor can repeat the same acknowledgment');
+  assert.equal(rosterPreview(scope, response, 50, 13), null);
+  for (const stale of [{ individualId: 'fly-b' }, { sessionId: 'prior' }, { worldId: 'elsewhere' },
+    { visitGeneration: 1 }, { visitEpoch: 'other' }]) {
+    assert.equal(rosterPreview({ ...scope, ...stale }, response, 0), null);
+  }
+  for (const elapsed of [-1, NaN, 250, 251]) assert.equal(rosterPreview(scope, response, elapsed), null);
+  for (const readAtMs of [undefined, 1250, 1500]) assert.equal(rosterPreview(scope, { visitor, readAtMs }, 0), null);
+  for (const invalid of [{ phase: 'returning' }, { owned: false }, { expiresAt: 31001 }, { lastTrace: null }]) {
+    assert.equal(rosterPreview(scope, { ...response, visitor: { ...visitor, ...invalid } }, 0), null);
   }
 });
 

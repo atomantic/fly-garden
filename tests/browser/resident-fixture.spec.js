@@ -5,7 +5,7 @@ import { PANELS, STATE_WORDS, markPanel, settledPanelText, tabThroughPanel } fro
  * The same NFR-4 panel checks, plus FR-12's small-screen layout, with the
  * primary fixture individual explicitly loaded **paused**.
  *
- * This is the only spec in the suite that issues a lifecycle command, so it runs
+ * This spec issues a lifecycle command against the suite's shared server, so it runs
  * only when a person sets `FLY_GARDEN_BROWSER_FIXTURE=1` for that run. Unset — CI
  * included — it skips and records why. Even when it runs it loads and then
  * unloads: no start, no advance, no probe, no stimulus, no provider call, and the

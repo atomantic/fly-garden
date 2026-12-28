@@ -67,7 +67,7 @@ async function fixtures(page) {
       const phase = body.operation === 'admit' ? 'admission' : body.operation === 'home' ? 'returning' : snapshots[id].visitor.phase;
       const owned = body.operation === 'admit' || snapshots[id].visitor.owned;
       snapshots[id] = { ...snapshots[id], commandSequence: body.sequence, externalOwner: owned ? { kind: 'managed-visitor' } : null,
-        visitor: { ...snapshots[id].visitor, phase, owned,
+        visitor: { ...snapshots[id].visitor, phase, owned, individualSessionId: snapshots[id].sessionId,
           visitGeneration: snapshots[id].visitor.visitGeneration + (body.operation === 'admit' ? 1 : 0),
           worldId: body.operation === 'admit' ? body.payload.worldId : snapshots[id].visitor.worldId } };
       pods[id] = { ...pods[id], ...visitScope(snapshots[id].visitor), phase, owned, worldId: snapshots[id].visitor.worldId };
@@ -242,4 +242,20 @@ test('a cached Return button cannot target a replacement visit in the same runti
   await expect(row(page, B_ID).getByRole('alert')).toContainText('visit changed');
   expect(visitorCommands).toEqual([]);
   await expect(radio(page, a.individualId)).toHaveAttribute('aria-checked', 'true');
+});
+
+test('a lost health read withholds home and visitor controls until the pod is confirmed again', async ({ page }) => {
+  const { visitorCommands } = await fixtures(page);
+  await page.goto('/#Eidoverse');
+  const partner = row(page, B_ID);
+  const home = partner.getByRole('button', { name: 'Return home (paused)' });
+  await expect(home).toBeVisible();
+  const fail = route => route.abort();
+  await page.route('**/api/health', fail);
+  await expect(partner.getByRole('status')).toContainText('POD STATUS UNAVAILABLE');
+  await expect(partner).not.toContainText('home controller available');
+  await expect(partner.getByRole('button')).toHaveCount(0);
+  await page.unroute('**/api/health', fail);
+  await expect(home).toBeVisible();
+  expect(visitorCommands).toEqual([]);
 });

@@ -288,7 +288,7 @@ export function createManagedVisitorBridge({ authority, transport = createManage
       if (!current(r) || r.cancelRequested || r.lease.expiresAt <= now()) throw failure();
       r.handle.previewStep(token); r.handle.commitStep(token);
       r.sequence = sequence; r.frameId = observation.frameId;
-      if (contact) r.lastInteraction = { individualId: id, visitEpoch: r.lease.epoch, frameId: observation.frameId,
+      if (contact) r.lastInteraction = { individualId: id, individualSessionId: r.runtimeSession, visitEpoch: r.lease.epoch, frameId: observation.frameId,
         sequence, objectId: contact.objectId, effect: 'settle', pose: result.pose };
       r.lastTrace = { individualId: id, individualSessionId: r.runtimeSession, visitEpoch: r.lease.epoch,
         frameId: observation.frameId, inputSimTimeMs: before.simTimeMs, outputSimTimeMs: preview.simTimeMs,

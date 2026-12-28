@@ -479,6 +479,7 @@ test('an armed visitor interacts with an allowlisted patch object derived from i
   assert.deepEqual(outward[0].action, { type: 'interact', objectId: 'gentle-patch-a', effect: 'settle', intervalMs: 5 });
   const snapshot = s.bridge.snapshot('a');
   assert.equal(snapshot.lastInteraction.objectId, 'gentle-patch-a');
+  assert.equal(snapshot.lastInteraction.individualSessionId, s.runtimes.get('a').snapshot().sessionId);
   assert.equal(snapshot.lastInteraction.effect, 'settle');
   assert.equal(snapshot.lastTrace.action, 'interact');
   assert.equal(s.runtimes.get('a').snapshot().tick, 2);

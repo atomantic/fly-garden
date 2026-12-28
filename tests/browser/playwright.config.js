@@ -7,7 +7,8 @@ export const baseURL = `http://127.0.0.1:${port}`;
 
 /**
  * Accessibility verification against the production build served by the local server.
- * Nothing here starts, advances, checkpoints or steers a simulation, and no request leaves the
+ * The default suite starts no simulation. The opt-in paired observer test explicitly advances
+ * disposable fixtures on its own server. No request leaves the
  * loopback interface. `data/` is gitignored, so anatomical and runtime panels may legitimately
  * render their unavailable state; the specs assert that honest state instead of failing.
  *
@@ -69,6 +70,11 @@ export default defineConfig({
       name: 'fly-roster',
       testMatch: 'fly-roster.spec.js',
       timeout: 120_000,
+      use: { ...devices['Desktop Chrome'] },
+    },
+    {
+      name: 'paired-observer',
+      testMatch: 'paired-observer.spec.js',
       use: { ...devices['Desktop Chrome'] },
     },
     {

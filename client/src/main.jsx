@@ -13,11 +13,12 @@ import CreativeControls from "./CreativeControls.jsx";
 import LanguageControls from "./LanguageControls.jsx";
 import ManagedVisitorControls from "./ManagedVisitorControls.jsx";
 import VisitorPatchPreview from "./VisitorPatchPreview.jsx";
+import VisitorObservers from "./VisitorObservers.jsx";
 import { mergeToolbarVisitorReply } from "./visitor-command-state.js";
 import { postVisitorCommand } from "./visitor-api.js";
-import { podPresentation, podRosterEntry } from "./visitor-phase.js";
+import { podPresentation } from "./visitor-phase.js";
 import FlyRoster from "./FlyRoster.jsx";
-import { buildFlyRoster, mergeRosterReply } from "./fly-roster-state.js";
+import { buildFlyRoster, mergeRosterReply, readRosterPods } from "./fly-roster-state.js";
 import { beginLanguageRequest, emptyLanguageLedger, settleLanguageRequest } from "./language-reply-ledger.js";
 import { postLanguage } from "./language-api.js";
 import { readRuntimeSnapshot, mergeRuntimeSnapshot, sessionKey } from "./runtime-state.js";
@@ -107,11 +108,11 @@ function App() {
     async function readPods() {
       controller = new AbortController();
       try {
-        const response = await fetch("/api/health", { signal: controller.signal });
+        const response = await fetch("/api/health", { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]) });
         if (!response.ok) throw new Error("Health unavailable");
         const value = await response.json();
         const list = Array.isArray(value?.eidoverse?.individuals) ? value.eidoverse.individuals : [];
-        if (!stopped) { setVisitorRoster(list.map(podRosterEntry)); setBridgeConfigured(value?.eidoverse?.configured === true); }
+        if (!stopped) { setVisitorRoster(readRosterPods(list)); setBridgeConfigured(value?.eidoverse?.configured === true); }
       } catch { if (!stopped) { setVisitorRoster([]); setBridgeConfigured(false); } }
       finally { if (!stopped) timer = setTimeout(readPods, 2000); }
     }
@@ -241,18 +242,13 @@ function App() {
     selectedIndividualRef.current = id;
     setIndividualId(id); setState(member); setSelected(""); setHistory([]); setConnectionError("");
   }
-  // A visitor reply is merged into the selected state only when it answers the selected individual.
+  // Both the panel and row commands must invalidate a pre-command health read.
   function handleVisitorMutation(next) {
+    setVisitorRoster(list => mergeRosterReply(list, next));
+    setRosterTick(tick => tick + 1);
     if (!next || next.individualId !== selectedIndividualRef.current) return;
     requestEpoch.current++; if (next.externalOwner) setVisualLease(null);
     setState(previous => mergeRuntimeSnapshot(previous, next));
-  }
-  // A roster row's reply refreshes that row at once and restarts the pod read; the selected state
-  // is touched only when the reply answers the selected individual.
-  function handleRosterReply(next) {
-    setVisitorRoster(list => mergeRosterReply(list, next));
-    setRosterTick(tick => tick + 1);
-    handleVisitorMutation(next);
   }
   // Language mutates command ordering, never the neural trajectory.
   function handleLanguageMutation(next) {
@@ -290,7 +286,7 @@ function App() {
   const pod = podPresentation(state?.visitor);
   const visitorPanelShown = tab === "Eidoverse" || Boolean(state?.externalOwner);
   const rosterRows = buildFlyRoster({ individuals, visitorRoster, selectedId: individualId || state?.individualId || "", ledger: languageLedger });
-  const roster = <FlyRoster rows={rosterRows} disabled={busy} bridgeConfigured={bridgeConfigured} onSelect={selectIndividual} onMutation={handleRosterReply}
+  const roster = <FlyRoster rows={rosterRows} disabled={busy} bridgeConfigured={bridgeConfigured} onSelect={selectIndividual} onMutation={handleVisitorMutation}
     panelId={visitorPanelShown ? state?.individualId ?? null : null} />;
   const go = (t) => {
     location.hash = encodeURIComponent(t);
@@ -637,6 +633,7 @@ function App() {
             {individuals.length > 0 && roster}
           </section>
         )}
+        {tab === "Eidoverse" && individuals.length > 0 && <VisitorObservers rows={rosterRows} />}
         {tab === "Eidoverse" && individuals.length > 0 && roster}
         {visitorPanelShown && <ManagedVisitorControls key={sessionKey(state?.individualId, state?.sessionId)}
           state={state} disabled={!available} onBusyChange={setBusy} onMutation={handleVisitorMutation} />}

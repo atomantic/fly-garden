@@ -19,3 +19,5 @@ logs/
 test-results/
 playwright-report/
 tests/browser/.identities/
+# Private local automation reports, separate from published research evidence.
+/.agent-done-agent-????????
