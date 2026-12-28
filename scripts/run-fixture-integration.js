@@ -6,6 +6,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { visitScope } from '../shared/visitor-scope.js';
 import { openIdentityStore } from '../server/identity-store.js';
 import { createServer } from '../server/index.js';
 import { RUNTIME_DATASET } from '../server/runtime.js';
@@ -56,6 +57,7 @@ export async function runFixtureIntegration({ hostFactory = createHostDouble } =
   };
   const command = async (path, body, expected = 200) => {
     const current = await state();
+    if (path === 'visitor' && body.operation !== 'admit') body = { ...body, payload: visitScope(current.visitor) };
     return post(path, { protocolVersion: 1, individualId: id, sessionId: current.sessionId,
       sequence: current.commandSequence + 1, ...body }, expected);
   };

@@ -6,8 +6,7 @@ export default function ManagedVisitorControls({ state, disabled = false, onMuta
   const visitor = state?.visitor, owned = Boolean(state?.externalOwner || visitor?.owned);
   const pod = podPresentation(visitor);
   // Bound to this panel's individual and session; a selection change remounts the panel (see main.jsx).
-  const { capabilities, world, setWorld, busy, error, perform } = useVisitorCommands(
-    state ? { individualId: state.individualId, sessionId: state.sessionId } : null, { onMutation, onBusyChange });
+  const { capabilities, world, setWorld, busy, error, perform } = useVisitorCommands(state, { onMutation, onBusyChange });
   const unavailable = disabled || busy || !state?.persistence?.resident;
   return <section className="card content-panel visitor-controls" aria-label="Managed Eidoverse visitor">
     <span className="eyebrow">EXPLICIT LOCAL VISITOR / SYNTHETIC FIXTURE</span>

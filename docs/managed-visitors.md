@@ -2,7 +2,7 @@
 
 The bridge is default off and supports only the synthetic 32-neuron fixture. It does not establish connectome execution, retained learning, subjective experience, or biological vision. The host supplies an **engineered gentle-patch spatial projection**, not rendered retinal imagery. That explicit source label accompanies the local input/motor trace. The host's procedural fly illustration has no humanoid puppet, ragdoll, combat, injury or physics authority.
 
-The server integrates this service with an exclusive registry adapter and scoped HTTP routes. The visitor browser surface uses explicit discovery, admission and start controls. No production credentials, host visitors or network servers were created for validation.
+The server integrates this service with an exclusive registry adapter and scoped HTTP routes. The visitor browser surface uses explicit discovery, admission and start controls. Local verification uses disposable identities and loopback test servers. It needs no production credentials or active visitors.
 
 ## Explicit configuration
 
@@ -124,12 +124,13 @@ nothing and retargets no request already in flight (the toolbar and roster-panel
 path).
 
 Each row carries its own **Check worlds → Request visit (paused)** and **Return home (paused)**
-controls, bound to that row's individual and to the runtime `sessionId` that `GET /api/individuals`
-listed for it, not to the selected fly's state. The row posts the usual scoped envelope through the
-same `postVisitorCommand` pre-read, so a row whose session has since been replaced by a restore is
-refused rather than commanding the new session. Return is offered in every owned phase, including a
-stuck return, so no fly is stranded; a visit can be requested only from `home` by a resident with a
-known session on a configured bridge. Unloaded individuals have no commandable session and show why.
+controls. They use the individual and runtime `sessionId` listed for that row in `GET /api/individuals`.
+The row also retains the admission generation and host epoch it displayed. The toolbar, selected panel
+and rows all check those values during the `postVisitorCommand` pre-read. The check refuses a
+replaced session or a new admission in the same session. Return is offered in every owned phase,
+including a stuck return. An unowned resident at home can request a visit or retry a blocked
+request with a known session on a configured bridge. Unloaded individuals have no commandable
+session and show why.
 A reply refreshes that row at once and restarts the pod read, so the roster never shows a read that
 began before the command was applied. A fly whose own visitor panel is open keeps its controls there,
 so each target has one command surface at a time.
@@ -202,7 +203,7 @@ authority and leaves the fixture paused without advancing its clock. A confirmed
 engineered host acknowledgment, not evidence of preference, intent or experience.
 
 `interact` is also available through the HTTP command envelope as `operation:"interact"` with
-`payload:{}`, and confirmed interactions appear beside `lastTrace` in the visitor panel.
+the current [visit scope](#local-http-integration), and confirmed interactions appear beside `lastTrace` in the visitor panel.
 
 A missing admission response may still correspond to a live body. The bridge cancels by the original scoped admission request through `/admissions/cancel`; it never guesses a host lease ID. A broker-confirmed cancellation releases ownership only after the local admission request has settled. Otherwise the broker's absolute admission deadline bounds quarantine. A failed leave retains paused local ownership until confirmed cleanup or that trusted bound. The UI must show returning/disconnected/timed-out state during quarantine and must not offer a second body or controller.
 
@@ -246,8 +247,15 @@ confirmed return; a full round trip keeps per-fly clocks (9/6 ticks), distinct e
 per-trace `individualId`/`visitEpoch`/`individualSessionId` attribution with both remote bodies
 released and no restore at the end; and an observation scope carrying the partner's identity
 authorizes nothing while the partner keeps stepping. None of this is live-host evidence: it runs
-against the same fake transport as the rest of this file, and both-visiting against a real
-sequencer remains outstanding.
+against the same fake transport as the rest of this file. The separate [isolated sequencer run](LIVE_VISITOR_FIXTURE_EVIDENCE.md)
+observed simultaneous presence messages. The production routes and a rendered second observer remain unverified.
+
+A routing test admits three synthetic IDs, refuses a fourth, returns the middle ID and fills its slot.
+This checks ID lookup only. It supplies no evidence for operating a larger population. An active
+grant retains its own negotiated interaction allowlist even if a later discovery for another fly
+reports movement only. A lease that duplicates a live session ID or epoch, or repeats this fly's
+last accepted epoch, triggers cancellation by the original admission scope. The bridge never sends
+a leave to the conflicting session. The broker remains responsible for issuing fresh epochs.
 
 The [paired fixture HTTP run](PAIRED_FIXTURE_INTEGRATION.md) drives two independently admitted fixtures through the
 production HTTP server against an in-process, per-lease host double: split-location and both-visiting
@@ -269,7 +277,22 @@ per-individual language budgets. It is a recorded fixture result, not host or re
 {"protocolVersion":1,"individualId":"<id>","sessionId":"<current runtime session>","sequence":1,"operation":"admit","payload":{"worldId":"<allowed world>"}}
 ```
 
-The sequence must be one greater than the latest state's `commandSequence`. The other operations are `start`, `pause`, `rest`, `home` and `interact`, each with exactly `payload:{}`. `interact` is refused with `unsupported` unless the host negotiated the optional interaction capability. Unknown fields, stale session/sequence, other query parameters and cross-origin requests are refused. Replies contain `{state,visitor}`. Normal full states also include `visitor` and `externalOwner:null` or `{kind:"managed-visitor"}`. Neither contains the registry owner token, app bearer or host session authority.
+The sequence must be one greater than the latest state's `commandSequence`. For `start`, `pause`, `rest`, `home` and `interact`, copy the two scope fields from the displayed visitor into the payload.
+
+```json
+{"visitGeneration":2,"visitEpoch":"example-host-epoch"}
+```
+
+`visitGeneration` advances with each local admission attempt that acquires ownership, including
+before the host has answered. `visitEpoch` is null until the grant arrives. A pending Return
+can therefore cancel an unacknowledged request without targeting a later one. Both fields
+are available in each health roster entry and in the individual visitor snapshot. Neither is a
+credential. Missing, stale or extra control fields fail with HTTP 409 before consuming the sequence.
+Clients using the former empty control payload must reload or update. The loopback host protocol
+and the admission payload are unchanged. An interrupted request can cancel only the visitor
+record it started against. A rejected duplicate never acquires that cancellation path.
+
+`interact` is refused with `unsupported` unless the host negotiated the optional interaction capability. Unknown fields, stale session/sequence, other query parameters and cross-origin requests are refused. Replies contain `{state,visitor}`. Normal full states also include `visitor` and `externalOwner:null` or `{kind:"managed-visitor"}`. Neither contains the registry owner token, app bearer or host session authority.
 
 The registry rejects shared members until explicit separation. Successful claim pauses the same runtime, revokes the home visual controller and encounters, disarms language, and marks home captures discontinuous. Ordinary persistence, input, frame, timer and control paths refuse external ownership. The server scheduler performs expiry/cleanup maintenance for owned visitors but runs the observation/motor loop only after explicit start. Server shutdown requests cleanup and pauses local execution; crash boot remains paused. Ownership itself is process-local, never a durable checkpoint authority. Host expiry and duplicate-individual admission guards remain required during recovery.
 

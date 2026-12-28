@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { once } from 'node:events';
+import { visitScope } from '../shared/visitor-scope.js';
 import { openIdentityStore } from './identity-store.js';
 import { createServer } from './index.js';
 import { createCreativeSessions } from './creative-session.js';
@@ -18,7 +19,7 @@ function transport() {
         patchObjects: [{ objectId: 'gentle-patch-a', x: 0, z: 0, radius: 0.3 }], interactionEffects: ['settle'],
         controllerRaster: { width: 8, height: 4, channels: 3 } } }; },
     admit: async input => { const lease = { version: 1, sessionId: `visit-${input.individualId}`, appId: 'garden',
-      individualId: input.individualId, individualSessionId: input.individualSessionId, worldId: input.worldId, epoch: 'epoch',
+      individualId: input.individualId, individualSessionId: input.individualSessionId, worldId: input.worldId, epoch: randomUUID(),
       expiresAt: Date.now() + input.ttlMs, status: 'paused', pose: { x: 0, z: 0, yaw: 0 } };
       sessions.set(lease.sessionId, { ...lease, frame: -1 }); return lease; },
     action: async (id, input) => ({ version: 1, sessionId: id, appId: 'garden', individualId: input.individualId,
@@ -41,7 +42,8 @@ async function setup(t, { autoTick = false, enabled = true, ...serverOptions } =
   const state = async () => (await fetch(`${base}/api/individuals/${id}`)).json();
   const command = async (operation, payload = {}, options = {}) => { const current = await state(); return fetch(`${base}/api/individuals/${id}/visitor`, {
     method: 'POST', headers: { 'content-type': 'application/json', ...options.headers }, body: JSON.stringify({ protocolVersion: 1,
-      individualId: id, sessionId: current.sessionId, sequence: current.commandSequence + 1, operation, payload, ...options.body }) }); };
+      individualId: id, sessionId: current.sessionId, sequence: current.commandSequence + 1, operation,
+      payload: operation === 'admit' ? payload : visitScope(current.visitor), ...options.body }) }); };
   return { base, id, store, wire, command, state };
 }
 test('visitor HTTP is local-only by default, requires exact same-origin envelopes, and admits paused', async t => {
@@ -59,7 +61,7 @@ test('visitor HTTP is local-only by default, requires exact same-origin envelope
   const admitted = await (await s.command('admit', { worldId: 'garden-world' })).json();
   assert.equal(admitted.state.status, 'paused'); assert.equal(admitted.visitor.phase, 'visiting'); assert.equal(admitted.state.externalOwner.kind, 'managed-visitor');
   assert.equal((await health()).available, true);
-  assert.deepEqual((await health()).individuals, [{ individualId: s.id, phase: 'visiting', owned: true, running: false, worldId: 'garden-world' }]);
+  assert.deepEqual((await health()).individuals, [{ individualId: s.id, phase: 'visiting', owned: true, running: false, worldId: 'garden-world', ...visitScope(admitted.visitor) }]);
   assert.equal((await health()).capacity, 2);
   assert.equal(admitted.state.environmentAdapter.attached, false); assert.equal(s.wire.counts().observations, 0);
   const current = await s.state(); const forbidden = await fetch(`${s.base}/api/individuals/${s.id}/control`, { method: 'POST', headers: { 'content-type': 'application/json' },
@@ -109,6 +111,7 @@ test('a paired two-fly visit preserves chemical and stimulus-policy state and ch
   const ids = [s.id, second];
   const read = async id => (await fetch(`${s.base}/api/individuals/${id}`)).json();
   const envelope = async (id, path, body) => { const current = await read(id);
+    if (path === 'visitor' && body.operation !== 'admit') body = { ...body, payload: visitScope(current.visitor) };
     return fetch(`${s.base}/api/individuals/${id}/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ protocolVersion: 1, individualId: id, sessionId: current.sessionId, sequence: current.commandSequence + 1, ...body }) }); };
   const post = (id, path, body) => envelope(id, path, body);
@@ -173,9 +176,10 @@ test('a paired two-fly visit preserves chemical and stimulus-policy state and ch
   // continuity assertions above as evidence of retained learning or reproducible stochastic dynamics.
   const checkpoints = await (await fetch(`${s.base}/api/individuals/${s.id}/checkpoints`)).json();
   for (const checkpoint of checkpoints.checkpoints) {
-    if (!checkpoint.payload) continue;
-    assert.deepEqual(checkpoint.payload.unsupported,
-      { rng: null, plasticity: null, refractory: null, delayBuffers: null, embodiment: null });
+    assert.equal(Object.hasOwn(checkpoint, 'payload'), false);
+    const { payload } = s.store.readCrossCatalogPayload(s.id, checkpoint.checkpointId);
+    assert.equal(payload.unsupported.rng, null);
+    assert.equal(payload.unsupported.plasticity, null);
   }
   assert.match(s.store.snapshot(s.id).model.limitations, /No biological anatomy, RNG dynamics, plasticity/);
 });
@@ -198,4 +202,51 @@ test('an unconfigured bridge reports the specific unmet setting through health a
   // The unmet-setting explanation never carries a value the owner configured.
   const published = JSON.stringify({ eidoverse, visitor });
   assert(!published.includes('127.0.0.1:5555') && !published.includes('mv1_a'));
+});
+
+test('even a fresh command sequence cannot retarget a control to a replacement admission', async t => {
+  const s = await setup(t);
+  const enter = async () => (await (await s.command('admit', { worldId: 'garden-world' })).json()).visitor;
+  const first = await enter();
+  await s.command('home');
+  const second = await enter();
+  assert.equal(first.individualSessionId, second.individualSessionId);
+  assert.notEqual(first.visitEpoch, second.visitEpoch);
+  assert.notEqual(first.visitGeneration, second.visitGeneration);
+  const before = await s.state();
+  for (const operation of ['start', 'pause', 'rest', 'interact', 'home']) {
+    for (const payload of [{}, visitScope(first), { ...visitScope(second), visitGeneration: first.visitGeneration },
+      { ...visitScope(second), visitEpoch: first.visitEpoch },
+      { ...visitScope(second), extra: true }]) {
+      const response = await s.command(operation, {}, { body: { payload } });
+      assert.equal(response.status, 409, operation);
+      assert.match((await response.json()).error, /Visit changed/);
+    }
+  }
+  const after = await s.state();
+  assert.equal(after.commandSequence, before.commandSequence);
+  assert.deepEqual(after.visitor, before.visitor);
+  assert.equal(s.wire.sessions.size, 1);
+  assert.equal((await s.command('home')).status, 200);
+});
+
+test('a pending admission has a commandable generation before the host assigns an epoch', async t => {
+  const s = await setup(t);
+  const entered = Promise.withResolvers(), gate = Promise.withResolvers(), admit = s.wire.admit;
+  s.wire.admit = async input => { entered.resolve(); await gate.promise; return admit(input); };
+  const pending = s.command('admit', { worldId: 'garden-world' });
+  try {
+    await entered.promise;
+    const { visitor } = await s.state();
+    assert.equal(visitor.phase, 'departing'); assert.equal(visitor.visitEpoch, null);
+    assert.equal(visitor.visitGeneration, 1);
+    const stale = await s.command('home', {}, { body: { payload: { visitEpoch: null, visitGeneration: 0 } } });
+    assert.equal(stale.status, 409);
+    assert.equal((await s.state()).visitor.phase, 'departing');
+    assert.equal((await s.command('home')).status, 200);
+    assert.equal((await s.state()).visitor.owned, true);
+  } finally { gate.resolve(); }
+  assert.equal((await (await pending).json()).visitor.owned, false);
+  assert.equal(s.wire.sessions.size, 0);
+  assert.equal(s.store.snapshot().status, 'paused');
 });

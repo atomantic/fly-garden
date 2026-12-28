@@ -1,5 +1,6 @@
 import { describeRuntime, expect, test } from './cdp-browser.js';
 import { focusedElement } from './panel-accessibility.js';
+import { visitScope } from '../../shared/visitor-scope.js';
 import { podPresentation } from '../../client/src/visitor-phase.js';
 
 /**
@@ -26,13 +27,13 @@ async function fixtures(page) {
   const baseline = await (await page.request.get('/api/state')).json();
   const a = { ...baseline, status: 'paused', externalOwner: null, sharedSession: null,
     persistence: { ...baseline.persistence, resident: true },
-    visitor: { ...baseline.visitor, available: true, phase: 'home', owned: false, running: false, worldId: null,
+    visitor: { ...baseline.visitor, visitGeneration: 0, visitEpoch: null, available: true, phase: 'home', owned: false, running: false, worldId: null,
       reason: 'Local bridge configured; explicit admission is required.' } };
   const b = { ...a, individualId: B_ID, sessionId: B_SESSION, externalOwner: { kind: 'managed-visitor' },
-    visitor: { ...a.visitor, phase: 'visiting', owned: true, running: false, worldId: WORLD } };
+    visitor: { ...a.visitor, individualId: B_ID, visitGeneration: 1, visitEpoch: 'epoch-b', phase: 'visiting', owned: true, running: false, worldId: WORLD } };
   const pods = {
-    [a.individualId]: { individualId: a.individualId, phase: 'home', owned: false, running: false, worldId: null },
-    [B_ID]: { individualId: B_ID, phase: 'visiting', owned: true, running: false, worldId: WORLD },
+    [a.individualId]: { ...visitScope(a.visitor), individualId: a.individualId, phase: 'home', owned: false, running: false, worldId: null },
+    [B_ID]: { ...visitScope(b.visitor), individualId: B_ID, phase: 'visiting', owned: true, running: false, worldId: WORLD },
   };
   const snapshots = { [a.individualId]: a, [B_ID]: b };
   const visitorCommands = [], languageCommands = [];
@@ -66,8 +67,10 @@ async function fixtures(page) {
       const phase = body.operation === 'admit' ? 'admission' : body.operation === 'home' ? 'returning' : snapshots[id].visitor.phase;
       const owned = body.operation === 'admit' || snapshots[id].visitor.owned;
       snapshots[id] = { ...snapshots[id], commandSequence: body.sequence, externalOwner: owned ? { kind: 'managed-visitor' } : null,
-        visitor: { ...snapshots[id].visitor, phase, owned, worldId: body.operation === 'admit' ? body.payload.worldId : snapshots[id].visitor.worldId } };
-      pods[id] = { ...pods[id], phase, owned, worldId: snapshots[id].visitor.worldId };
+        visitor: { ...snapshots[id].visitor, phase, owned,
+          visitGeneration: snapshots[id].visitor.visitGeneration + (body.operation === 'admit' ? 1 : 0),
+          worldId: body.operation === 'admit' ? body.payload.worldId : snapshots[id].visitor.worldId } };
+      pods[id] = { ...pods[id], ...visitScope(snapshots[id].visitor), phase, owned, worldId: snapshots[id].visitor.worldId };
       await route.fulfill({ json: { state: snapshots[id], visitor: snapshots[id].visitor } });
     });
     await page.route(`**/api/individuals/${id}/language`, async route => {
@@ -84,7 +87,7 @@ async function fixtures(page) {
       await route.fulfill({ json: { state: snapshots[id], language: views[id], result } });
     });
   }
-  return { a, visitorCommands, languageCommands, releaseChat };
+  return { a, b, visitorCommands, languageCommands, releaseChat };
 }
 
 const row = (page, id) => page.locator(`.fly-roster-row[data-individual="${id}"]`);
@@ -149,7 +152,7 @@ test('each row\'s Visit and Return controls post to that row\'s fly and session,
   await expect(row(page, a.individualId).getByRole('button', { name: 'Return home (paused)' })).toHaveCount(0);
   await returnB.click();
   await expect.poll(() => visitorCommands.length).toBe(1);
-  expect(visitorCommands[0]).toEqual({ url: B_ID, protocolVersion: 1, individualId: B_ID, sessionId: B_SESSION, sequence: a.commandSequence + 1, operation: 'home', payload: {} });
+  expect(visitorCommands[0]).toEqual({ url: B_ID, protocolVersion: 1, individualId: B_ID, sessionId: B_SESSION, sequence: a.commandSequence + 1, operation: 'home', payload: { visitGeneration: 1, visitEpoch: 'epoch-b' } });
   // The reply is reflected on B's row at once, while A stays selected and untouched.
   await expect(row(page, B_ID).getByRole('status')).toContainText(podPresentation({ phase: 'returning' }).label);
   await expect(radio(page, a.individualId)).toHaveAttribute('aria-checked', 'true');
@@ -225,4 +228,18 @@ test('a provider reply that lands after a selection change is kept with its init
   await expect(panel).toContainText('Reserved: 1 calls');
   expect(languageCommands.map(command => [command.url, command.operation])).toEqual([[a.individualId, 'chat']]);
   console.log(`[${info.project.name}] language commands: ${JSON.stringify(languageCommands.map(({ url, individualId, sessionId, operation }) => ({ url, individualId, sessionId, operation })))}`);
+});
+
+test('a cached Return button cannot target a replacement visit in the same runtime', async ({ page }) => {
+  const { a, b, visitorCommands } = await fixtures(page);
+  await page.goto('/#Eidoverse');
+  const returnB = row(page, B_ID).getByRole('button', { name: 'Return home (paused)' });
+  await expect(returnB).toBeVisible();
+  // Health still shows the original visit. Another tab returned and readmitted B.
+  b.visitor = { ...b.visitor, visitGeneration: 2, visitEpoch: 'epoch-b-new' };
+  b.commandSequence += 2;
+  await returnB.click();
+  await expect(row(page, B_ID).getByRole('alert')).toContainText('visit changed');
+  expect(visitorCommands).toEqual([]);
+  await expect(radio(page, a.individualId)).toHaveAttribute('aria-checked', 'true');
 });

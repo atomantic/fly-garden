@@ -230,14 +230,19 @@ PortOS host is contacted, no credential is read, no admission is requested, no p
 the simulation stays paused.** This is evidence about the browser path alone and may not be cited as
 host, transport, admission or provider evidence.
 
-Recorded, three specs passing in 8.1 s:
+The original three specs passed in 8.1 seconds. A fourth case now holds the roster on a previous
+visit while the individual read reports a replacement grant in the same runtime. The cached Return
+shows an alert on the correct row, leaves the selection unchanged and sends zero commands.
+On the 2026-12-28 run all four roster specs passed in the full loopback suite (37 passed, six opt-in
+skips). An earlier focused attempt under load timed out waiting for the initial rows in two cases.
+The suite used its existing deadlines throughout.
 
 | Check | Result |
 | --- | --- |
 | Roster radios | The selected row alone has `tabindex="0"`; ArrowDown, ArrowDown (wrap), End and Home each moved focus and selection together, and the toolbar select followed every change. |
 | Focus indicator on a roster radio reached by keyboard | `solid` 3 px outline, measured on the focused element after Tab / Shift+Tab. |
 | Phase as text, per row | Home fly: `HOST BRIDGE NOT CONNECTED · home controller available`; visiting fly: `HOST ACKNOWLEDGED · SCOPED VISITOR BODY HELD · destination garden-world · owned by the bridge`, with the `pod-idle` / `pod-active` tone classes alongside. |
-| Per-row Return while the other fly is selected | Posted `home` to the visiting fly's own route with that fly's listed session and next sequence; the selected fly's row and selection were untouched; the row showed `RETURN REQUESTED · REMOTE CLEANUP PENDING` from the reply, and the pod read restarted at once. |
+| Per-row Return while the other fly is selected | Posted `home` to the visiting fly's own route with that fly's listed session, visit generation, host epoch and next sequence. The selected fly stayed selected. The row showed `RETURN REQUESTED · REMOTE CLEANUP PENDING` from the reply, and the pod read restarted at once. |
 | Per-row Visit while the other fly is selected | `Check worlds` read that row's capabilities, the world select filled with the single approved world, and `Request visit (paused)` posted `admit` with that world to that fly's own route and session; the row showed `ADMISSION REQUESTED · NOT ACKNOWLEDGED` and no arrival wording. Every recorded command's URL individual equalled its envelope individual. |
 | Keyboard-only chat | The caretaker message was typed, Tab reached the submit button and Enter submitted it; one `chat` was posted for the first fly, and no other language command was ever issued. |
 | Late reply after a selection change | The selection moved to the second fly while the routed provider was still held; that fly's panel named itself as recipient, showed no request and no cancellation was sent. After release, the first fly's interpretation never appeared in the second fly's panel; the roster read `interpreter reply received · kept with this fly` on the first fly's row only; after returning to the first fly by ArrowUp, its panel showed the reply under its own request ID beneath its recipient line, and its reserved call count. |

@@ -4,8 +4,8 @@ import { createRuntime } from './runtime.js';
 import { createManagedVisitorBridge } from './managed-visitor-bridge.js';
 import { createManagedVisitorTransport } from './managed-visitor-transport.js';
 const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; };
-function setup({ capacity = 2, beforePreview = () => {} } = {}) {
-  let clock = 10000; const runtimes = new Map(['a', 'b'].map(id => [id, createRuntime({ individualId: id, sessionId: `runtime-${id}` })]));
+function setup({ capacity = 2, beforePreview = () => {}, ids = ['a', 'b'] } = {}) {
+  let clock = 10000; const runtimes = new Map(ids.map(id => [id, createRuntime({ individualId: id, sessionId: `runtime-${id}` })]));
   const owners = new Map(), leases = new Map(), calls = [], controls = [], claims = [];
   let epochs = 0;
   const authority = { claim(id, owner) {
@@ -16,7 +16,7 @@ function setup({ capacity = 2, beforePreview = () => {} } = {}) {
       release: () => { if (owners.get(id) === owner) owners.delete(id); } };
   } };
   const transport = { enabled: true, appId: 'garden',
-    capabilities: async () => ({ version: 1, appId: 'garden', available: true, individualIds: ['a', 'b'], worldIds: ['world'],
+    capabilities: async () => ({ version: 1, appId: 'garden', available: true, individualIds: ids, worldIds: ['world'],
       contract: { version: 1, expiryEnforced: true, admissionDeadline: true, bodies: ['fly-v1'],
         actions: ['start', 'pause', 'rest', 'move', 'leave', 'interact'], maxConcurrentVisitors: capacity,
         patchObjects: [{ objectId: 'gentle-patch-a', x: 0, z: 0, radius: 0.3 }, { objectId: 'gentle-patch-b', x: 1.4, z: -0.5, radius: 0.2 }],
@@ -735,4 +735,84 @@ test('a returned fly needs a new grant: nothing outward resumes and re-admission
   assert.equal(again.phase, 'visiting'); assert.equal(again.running, false);
   assert.notEqual(again.visitEpoch, visited.visitEpoch);
   assert.equal(s.runtimes.get('a').snapshot().tick, tick);
+});
+
+test('a late request disconnect is confined to the original admission even across re-entry', async () => {
+  const s = setup();
+  let cancelAdmission, cancelStart, cancelDuplicate;
+  const first = await s.bridge.admit('a', { worldId: 'world' }, cancel => { cancelAdmission = cancel; });
+  await s.bridge.admit('b', { worldId: 'world' });
+  await s.bridge.control('b', 'start');
+  await s.bridge.control('a', 'start', cancel => { cancelStart = cancel; });
+  await s.bridge.control('a', 'home');
+  const next = await s.bridge.admit('a', { worldId: 'world' });
+  assert.equal(first.individualSessionId, next.individualSessionId);
+  assert.notEqual(first.visitGeneration, next.visitGeneration);
+  await assert.rejects(s.bridge.admit('a', { worldId: 'world' }, cancel => { cancelDuplicate = cancel; }), /already owns/);
+  assert.equal(cancelDuplicate, undefined);
+  await s.bridge.control('a', 'start');
+  const before = ['a', 'b'].map(id => s.bridge.snapshot(id));
+  await cancelAdmission(); await cancelStart();
+  assert.deepEqual(['a', 'b'].map(id => s.bridge.snapshot(id)), before);
+  for (const id of ['a', 'b']) assert.equal((await s.bridge.tick(id)).individualId, id);
+});
+
+test('another discovery cannot change the optional permissions of an admitted fly', async () => {
+  const s = setup();
+  await s.bridge.admit('a', { worldId: 'world' });
+  const capabilities = s.transport.capabilities;
+  s.transport.capabilities = async () => {
+    const value = await capabilities();
+    delete value.contract.patchObjects; delete value.contract.interactionEffects;
+    value.contract.actions = value.contract.actions.filter(action => action !== 'interact');
+    return value;
+  };
+  await s.bridge.admit('b', { worldId: 'world' });
+  assert.equal(s.bridge.snapshot('a').interactionAvailable, true);
+  assert.equal(s.bridge.snapshot('b').interactionAvailable, false);
+  assert.equal((await s.bridge.control('a', 'interact')).interactArmed, true);
+  await assert.rejects(s.bridge.control('b', 'interact'), /did not negotiate/);
+});
+
+test('a reused epoch or a grant aliasing a partner is canceled without addressing the partner session', async () => {
+  for (const field of ['sessionId', 'epoch', 'prior-epoch']) {
+    const s = setup();
+    const first = await s.bridge.admit('a', { worldId: 'world' });
+    await s.bridge.control('a', 'home');
+    const peer = await s.bridge.admit('b', { worldId: 'world' });
+    await s.bridge.control('b', 'start');
+    const { cancel } = s.transport, canceled = [];
+    s.transport.cancel = async input => { canceled.push(input); return cancel(input); };
+    s.transport.admit = async input => ({ version: 1, appId: 'garden', individualId: input.individualId,
+      individualSessionId: input.individualSessionId, worldId: input.worldId,
+      sessionId: field === 'sessionId' ? 'visit-b' : 'visit-a',
+      epoch: field === 'prior-epoch' ? first.visitEpoch : field === 'epoch' ? peer.visitEpoch : 'fresh',
+      expiresAt: s.clock() + input.ttlMs, status: 'paused', pose: { x: 0, z: 0, yaw: 0 } });
+    const refused = await s.bridge.admit('a', { worldId: 'world' });
+    assert.equal(refused.owned, false);
+    assert.deepEqual(canceled, [{ individualId: 'a', individualSessionId: 'runtime-a', worldId: 'world' }]);
+    assert.equal(s.leases.size, 1);
+    assert.equal((await s.bridge.tick('b')).visitEpoch, peer.visitEpoch);
+  }
+});
+
+test('routing uses the admitted IDs across a middle departure and a filled capacity slot', async () => {
+  const ids = ['zeta', 'beta', 'alpha', 'delta'];
+  const s = setup({ capacity: 3, ids });
+  const epochs = new Map();
+  const enter = async id => {
+    epochs.set(id, (await s.bridge.admit(id, { worldId: 'world' })).visitEpoch);
+    await s.bridge.control(id, 'start');
+  };
+  for (const id of ids.slice(0, 3)) await enter(id);
+  await assert.rejects(enter('delta'), error => error.code === 'host-capacity');
+  assert.deepEqual(s.claims, ids.slice(0, 3));
+  await s.bridge.control('beta', 'home');
+  await enter('delta');
+  for (const id of ['delta', 'alpha', 'zeta']) {
+    const trace = await s.bridge.tick(id);
+    assert.equal(trace.individualId, id); assert.equal(trace.visitEpoch, epochs.get(id));
+  }
+  assert.equal(await s.bridge.tick('beta'), null);
+  assert.equal(s.runtimes.get('beta').snapshot().tick, 0);
 });

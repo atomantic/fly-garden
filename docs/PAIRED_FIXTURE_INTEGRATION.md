@@ -9,10 +9,10 @@ language provider or a dataset service, and does not open existing individuals. 
 doubles are original code under the repository MIT license; no external asset or dataset is loaded.
 
 ```sh
-npm run verify:paired -- --run > paired-fixture-result.json
+node scripts/run-paired-fixture-integration.js --run > ../paired-fixture-result.json
 ```
 
-Use `node scripts/run-paired-fixture-integration.js --run` for a stream without npm's banner. An
+The equivalent npm command is `npm run verify:paired -- --run` with a banner before the JSON. An
 omitted `--run` or any other argument exits 2 before a store or listener exists. Exit 0 means the
 fixture checks passed; exit 1 means a check, setup or cleanup failed. No exit code establishes
 integrated product acceptance. Write the result outside the checkout (as above) or the output file
@@ -28,19 +28,37 @@ provider are doubles.
 | Check | What it establishes |
 | --- | --- |
 | `local-capacity-admits-two-and-refuses-a-third` | A second fixture load is refused at the default resident ceiling of one, admitted after the operator raises it to two, and a third is refused with both residents untouched. Local capacity is a separate setting from host visitor capacity. |
+| `shared-pair-pauses-and-separates-before-departure` | A direct visit while coupled is refused before host contact. A complete pair advances 5 ms. A partial batch is refused, the missing input deadline pauses both at that boundary, and the old epoch is refused. Explicit separation preserves both neural snapshots. |
 | `home-state-per-individual` | Interleaved controller frames, nectar reservations and checkpoints on both flies. Each fly's exported artifact names only its own individual and session; a frame for A sent to B, and a replayed frame, are refused. |
 | `per-individual-language-budgets` | Different call and spend ceilings per fly against a synthetic in-process provider. Each fly spends only its own ceiling and cooldown clock; the aggregate reservation is the sum; an over-ceiling request is refused with the budget reason. |
 | `late-provider-reply-keeps-its-recipient` | A request pending for A when A departs is canceled and stays attributed to A; the provider's late text is dropped and appears under neither fly. B stays armed with its budget untouched. |
-| `split-location-a-visits-b-home` | A visits while B keeps full home control and steps. The away fly refuses local control and does not step. Pod labels differ per fly. |
-| `both-visiting-with-distinct-epochs` | Negotiated capacity 2. A duplicate admission of an owned fly is refused. Both fly distinct host leases, visit epochs and runtime sessions, and every trace read by an independent HTTP reader names its own individual, epoch and session. |
+| `split-location-a-visits-b-home` | A visits while B keeps full home control and steps. The away fly refuses local control and does not step. Pod labels differ per fly. The separated world refuses the old controller batch while A is visiting. |
+| `both-visiting-with-distinct-epochs` | Negotiated capacity 2. A duplicate admission of an owned fly is refused. The flies have distinct leases, epochs and runtime sessions. A separate HTTP reader checks the movement traces. Each fly then independently arms an allowlisted interaction and receives an attributed settle acknowledgment. |
 | `revocation-of-a-leaves-b-visiting` | A's grant is revoked on the host. A returns paused without a restore; B keeps the same epoch and keeps stepping. |
 | `peer-scope-reply-for-a-cannot-command-b`, `stale-epoch-reply-for-a-cannot-command-b` | A host reply for A that carries B's scope, or a prior epoch, is refused without advancing A. B is unaffected and the host records zero requests issued outside any lease's scope. |
-| `independent-return-in-both-directions` | B returns while A keeps visiting and stepping; A then returns from its own fresh grant. |
+| `independent-return-in-both-directions` | A previous Return for A is refused even with a fresh command sequence. B returns while A keeps visiting and stepping, and A then returns from its own fresh grant. |
 | `host-wide-disconnect-with-confirmed-cleanup` | Observations fail for every visitor; both return paused, ticks never rewind, sessions and checkpoints are unchanged. |
 | `host-wide-unreachable-host-holds-both-paused` | Nothing is reachable, cleanup included. Both stay owned and paused, never claim to be home and refuse local control; when the host returns the retry confirms both. |
-| `paired-round-trip-continuity` | Per fly: same identity, session, checkpoint lineage and stimulus-reservation ledger across every visit; no restore; chemical cooldowns equal their exact decay over the simulated time that elapsed (a reset, re-arm or zeroed clock is rejected); no refunded language reservation. |
+| `paired-round-trip-continuity` | An offline replay must match each returned neural trajectory exactly. The run also checks identity, session, lineage, the spent stimulus ledger, exact simulated-time cooldown decay and retained language reservations. |
 | `older-host-refuses-second-visitor` | A host that publishes no capacity field is read as one visitor. The second admission is refused before any host request, with the first visit stepping on undisturbed; the second is admitted after the first returns. |
 | `saved-paused-reopen-pair` | Both individuals reopen from the store with the same identity and checkpoint, fresh sessions, paused, owned by no visitor, and with no host call. |
+
+## Neural continuity
+
+After home capture the harness explicitly ends optional delivery and saves each paused fixture.
+The spent reservation and cooldown remain in force. The double supplies a uniform 8×4 RGB
+raster at level 32 for A and 160 for B. B first takes a measured number of independent home
+steps. The double counts acknowledged movement and interaction steps separately for each fly.
+
+After return the harness reads both saved heads and both current payloads from the disposable
+store. The HTTP history intentionally exposes metadata only. The previous check filtered that
+history for payloads and could pass on an empty list. The new check requires the saved head in
+that history, verifies the unsupported fields directly in both payloads and keeps all arrays local.
+An offline copy of each checkpoint receives its own home step count followed by its host inputs.
+Tick, all 32 potentials, firing flags and spike histories must match the returned dynamics with
+zero tolerance. This checks continuity against the same deterministic engine. It supplies no
+independent biological validation. Tests change the sensory level, identity, step count and
+spike history to verify that each mismatch fails.
 
 ## FR-36–40 as this run can speak to them
 
@@ -52,8 +70,8 @@ clause this run can evaluate passed and at least one named clause is unavailable
 | --- | --- | --- | --- |
 | FR-36 profiles | unavailable | none | Only the synthetic fixture is loaded; MaleCNS and BANC profile evidence lives in the model cards and descriptor tests. |
 | FR-37 capacity | partial | Configured ceiling admits two and refuses a third without disturbing residents. | Memory headroom is not measured: the admission inputs are fixed synthetic constants. |
-| FR-38 isolation | partial | Identity, session, checkpoint lineage, chemical and stimulus state, late-reply and budget recipients. | RNG and learning isolation: both are unsupported nulls in the fixture checkpoint, so there is nothing to compare. |
-| FR-39 coupling | unavailable | none | No shared session is created; both flies run independently. |
+| FR-38 isolation | partial | Exact neural replay, identity, session, checkpoint lineage, chemical and stimulus state, late-reply and budget recipients. | RNG and learning isolation: both are unsupported nulls in the fixture checkpoint, so there is nothing to compare. |
+| FR-39 coupling | partial | One shared 5 ms barrier, missing-input pause, stale epoch refusal and explicit separation before visiting. | Synthetic rasters cannot establish rendered peer perception or host coupling. |
 | FR-40 visitors | partial | Two-at-home, split and two-visiting cases; one revocation or misrouted reply cannot control the other; host-wide disconnect; older-host preservation; independent language budgets. | A rendered host showing two distinct, correctly attributed flies to a second observer. |
 
 ## Limits that must travel with the result
@@ -75,7 +93,7 @@ clause this run can evaluate passed and at least one named clause is unavailable
   in-process provider: no model, network or generated text from a real provider. Chat requests have a
   per-fly one-second cooldown, so the run waits it out before testing the call ceiling, and the
   reported refusal is the budget reason rather than the cooldown.
-- **No learning claim follows.** RNG, plasticity, refractory state, delay buffers and embodiment are
+- **No learning claim follows.** RNG, plasticity, refractory state, delay buffers, embodiment, plasticity gains, eligibility traces, world phase and body pose are
   unsupported nulls in the fixture checkpoint and are listed in the report as not carried. Continuity
   of identity, lineage and chemical bookkeeping is not retained learning, and the preregistered
   learning campaign remains negative ([result](BENIGN_LEARNING_RESULT.md)).
@@ -114,16 +132,31 @@ never republishes server response text; refusals appear as fixed harness-owned c
 ## Recorded run
 
 The [recorded result](../research/results/fixture-http-paired-integration.json) used clean revision
-`b2873d5` on Node 26.10.0, Darwin arm64. All 15 fixture checks passed in 4.8 s of wall time. The two
-flies were stepped from 13 to 27 (A, 70 simulated ms) and 12 to 36 (B, 120 simulated ms) fixture ticks; the host double issued nine
-leases across the run (six for A, three for B, all with distinct epochs) and recorded zero requests
-outside any lease's scope. Both flies spent an identical bounded nectar reservation before the first
-visit, and each made exactly one chat request to the synthetic provider before the late-reply
-check. FR-36 and FR-39 are unavailable, and FR-37, FR-38 and FR-40 are partial, for the reasons
-tabulated above. Everything in this document is fixture-scoped evidence; see
-[requirement evidence](REQUIREMENT_EVIDENCE.md) for the matrix and its known gates.
+`47c4cea` on Node 26.15.1, Darwin arm64. All 16 fixture checks passed in 5.204 seconds of wall time.
+The paired interval covered ticks 14–30 for A (16 host steps, 80 simulated ms) and 13–39 for B
+(3 independent home steps and 23 host steps, 130 simulated ms). Both replays matched exactly.
+Across this interval the double issued nine distinct epochs and counted zero requests outside a
+lease's scope. Each fly made one chat request before the late-reply check. A's canceled second
+request still counted against its own budget. Both artifacts had zero creative events.
 
-Issue #21 stays open for the live PortOS/Eidoverse both-visiting run, host-published capacity, a
-rendered second observer, and paired RNG and learning continuity. The admin-UI per-fly roster with
-keyboard selection and browser-level late-reply attribution is recorded in
-[observatory accessibility](OBSERVATORY_ACCESSIBILITY.md).
+Earlier diagnostic attempts under heavy load failed with HTTP 409 during frame delivery. The
+harness now uses acknowledged frame states to avoid redundant reads and submits the independent
+camera requests together. The 250 ms input deadline still applies. The successful run does not
+establish reliability or sustained performance under load.
+
+FR-36 remains unavailable and FR-37 through FR-40 are partial in this run. See the
+[requirement evidence matrix](REQUIREMENT_EVIDENCE.md) for the broader historical inventory and
+[observatory accessibility](OBSERVATORY_ACCESSIBILITY.md) for keyboard selection and request attribution.
+
+## Remaining managed-host evidence
+
+Issue #21 still needs a supported managed host with owner-approved access for two distinct IDs
+in one world. Coordinate the production broker and renderer through
+[#9](https://github.com/atomantic/fly-garden/issues/9) and
+[#101](https://github.com/atomantic/fly-garden/issues/101), and the baseline through
+[#16](https://github.com/atomantic/fly-garden/issues/16). Record the running versions and negotiated
+capacity, verify separate rendered presence, actions and returns with a second observer, and keep
+credentials and neural data local. The earlier [isolated sequencer run](LIVE_VISITOR_FIXTURE_EVIDENCE.md)
+confirmed concurrent presence messages only. RNG and retained learning need an eligible model and
+a reviewed protocol before they can be tested. The [negative evaluation](BENIGN_LEARNING_RESULT.md)
+executed zero trials.

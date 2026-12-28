@@ -2,10 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { runPairedFixtureIntegration, assertVisitContinuity } from '../scripts/run-paired-fixture-integration.js';
+import { runPairedFixtureIntegration, assertVisitContinuity, assertNeuralReplay } from '../scripts/run-paired-fixture-integration.js';
+import { createRuntime } from './runtime.js';
+import { encodeRetinalRgb } from './environment-adapter.js';
 import { createPairedHostDouble } from '../scripts/fixture-integration/paired-host-double.js';
 
-const CHECKS = ['local-capacity-admits-two-and-refuses-a-third', 'home-state-per-individual', 'per-individual-language-budgets',
+const CHECKS = ['local-capacity-admits-two-and-refuses-a-third', 'shared-pair-pauses-and-separates-before-departure',
+  'home-state-per-individual', 'per-individual-language-budgets',
   'late-provider-reply-keeps-its-recipient', 'split-location-a-visits-b-home', 'both-visiting-with-distinct-epochs',
   'revocation-of-a-leaves-b-visiting', 'peer-scope-reply-for-a-cannot-command-b', 'stale-epoch-reply-for-a-cannot-command-b',
   'independent-return-in-both-directions', 'host-wide-disconnect-with-confirmed-cleanup', 'host-wide-unreachable-host-holds-both-paused',
@@ -38,6 +41,8 @@ test('one paired HTTP fixture run produces scoped evidence and never claims miss
   // FR-40: two distinct, separately admitted flies; the second observer is explicitly not a rendered one.
   const both = evidence(report, 'both-visiting-with-distinct-epochs');
   assert.equal(both.negotiatedCapacity, 2); assert.equal(both.hostLeases, 2);
+  assert.equal(both.settledInteractionAttributedPerFly, true);
+  assert.equal(evidence(report, 'independent-return-in-both-directions').previousVisitReturnRefused, true);
   assert.equal(new Set(both.distinctVisitEpochs).size, 2);
   assert(both.ticksAdvanced.A >= 3 && both.ticksAdvanced.B >= 3);
   assert.equal(both.secondObserver, 'local-http-reader-not-rendered');
@@ -58,21 +63,30 @@ test('one paired HTTP fixture run produces scoped evidence and never claims miss
 
   // Continuity is reported with its limit: unsupported state is named, never implied.
   const continuity = evidence(report, 'paired-round-trip-continuity');
-  assert.deepEqual(continuity.notCarriedBecauseUnsupported, ['rng', 'plasticity', 'refractory', 'delayBuffers', 'embodiment']);
+  assert.deepEqual(continuity.notCarriedBecauseUnsupported, ['rng', 'plasticity', 'refractory', 'delayBuffers', 'embodiment',
+    'plasticityGains', 'eligibilityTraces', 'worldPhase', 'bodyPose']);
+  assert.equal(continuity.neuralReplay.exactMatch, true);
+  assert.equal(continuity.neuralReplay.tolerance, 0);
+  assert.notEqual(continuity.neuralReplay.hostRasterGray.A, continuity.neuralReplay.hostRasterGray.B);
+  assert(continuity.neuralReplay.homeSteps.B >= 3);
+  const boundary = evidence(report, 'shared-pair-pauses-and-separates-before-departure');
+  assert.equal(boundary.committedWorldMs, 5);
+  assert.equal(boundary.staleInputPausedBoth, true);
+  assert.equal(boundary.hostCalls, 0);
   for (const fly of ['A', 'B']) assert(continuity.ticksBeforeAndAfter[fly][1] > continuity.ticksBeforeAndAfter[fly][0]);
   assert.equal(continuity.hostScopeViolations, 0);
   assert.notDeepEqual(continuity.hostSteps, { A: 0, B: 0 });
 
   // FR-36–40 are reported clause by clause. Nothing this fixture run cannot see is upgraded to a pass.
   assert.deepEqual(report.requirements.map(value => value.id), ['FR-36', 'FR-37', 'FR-38', 'FR-39', 'FR-40']);
-  assert.deepEqual(report.requirements.map(value => value.outcome), ['unavailable', 'partial', 'partial', 'unavailable', 'partial']);
+  assert.deepEqual(report.requirements.map(value => value.outcome), ['unavailable', 'partial', 'partial', 'partial', 'partial']);
   assert(requirement(report, 'FR-38').clauses.some(clause => /RNG and learning/.test(clause.clause) && clause.outcome === 'unavailable'));
   assert(requirement(report, 'FR-40').clauses.some(clause => /rendered host/.test(clause.clause) && clause.outcome === 'unavailable'));
   assert(requirement(report, 'FR-40').clauses.filter(clause => clause.checks).every(clause => clause.outcome === 'pass'));
 
   // Nothing private is published: no individual or session identifier, token, credential, address or path.
   const published = JSON.stringify(report);
-  assert.doesNotMatch(published, /controllerToken|mv1_|127\.0\.0\.1|\/Users\/|\/tmp\/|LATE-SYNTHETIC-REPLY/);
+  assert.doesNotMatch(published, /controllerToken|mv1_|127\.0\.0\.1|\/Users\/|\/tmp\/|LATE-SYNTHETIC-REPLY|"(potentials|spikeHistory|firing|rgb)":/);
   // Server-owned refusal text is asserted exactly by the harness but never republished, so a future message cannot leak detail.
   assert.doesNotMatch(published, /Host negotiated|budget exhausted|capacity is exhausted|managed visitor owns|already owns/i);
   assert.doesNotMatch(published, /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/);
@@ -91,7 +105,7 @@ test('a host that revokes every visitor when one grant is revoked fails the inde
   let cause = null;
   const report = await runPairedFixtureIntegration({ onFailure: (error, step) => { cause = `${step}: ${error?.stack ?? error}`; }, hostFactory(ids, options) {
     const host = createPairedHostDouble(ids, options), known = new Set(ids), allow = host.allow, setFault = host.setFault;
-    host.allow = id => { known.add(id); allow(id); };
+    host.allow = (id, gray) => { known.add(id); allow(id, gray); };
     host.setFault = (id, fault) => { for (const other of known) setFault(other, fault); };
     return host;
   } });
@@ -99,6 +113,20 @@ test('a host that revokes every visitor when one grant is revoked fails the inde
   assert.equal(report.checks.at(-1).id, 'revocation-of-a-leaves-b-visiting', cause); assert.equal(report.checks.at(-1).outcome, 'failed');
   assert(report.checks.some(check => check.id === 'both-visiting-with-distinct-epochs' && check.outcome === 'pass'));
   assert.equal(requirement(report, 'FR-40').outcome, 'failed');
+});
+
+test('neural replay rejects swapped sensory input, changed spike history and incorrect step attribution', () => {
+  const runtime = createRuntime({ individualId: 'fly-a' }), saved = runtime.checkpoint();
+  const input = { homeSteps: 1, hostSteps: 20, gray: 32 };
+  runtime.control('start'); runtime.step();
+  for (let i = 0; i < input.hostSteps; i++) runtime.step({ retinalCurrents: encodeRetinalRgb(Array(96).fill(input.gray)) });
+  const returned = runtime.checkpoint();
+  assert.doesNotThrow(() => assertNeuralReplay(saved, returned, input));
+  assert.throws(() => assertNeuralReplay(saved, returned, { ...input, gray: 160 }));
+  assert.throws(() => assertNeuralReplay(saved, returned, { ...input, homeSteps: 0 }));
+  assert.throws(() => assertNeuralReplay(saved, { ...returned, individualId: 'fly-b' }, input));
+  returned.dynamics.spikeHistory[0].push(0);
+  assert.throws(() => assertNeuralReplay(saved, returned, input));
 });
 
 test('broken visitor acknowledgment fails the paired report without publishing untrusted exception text', async () => {
