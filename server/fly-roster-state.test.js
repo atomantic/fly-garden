@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { buildFlyRoster, mergeRosterReply, rosterKeyTarget, rowCommandTarget, rowVisitorActions } from '../client/src/fly-roster-state.js';
+import { buildFlyRoster, mergeRosterReply, readRosterPods, rosterKeyTarget, rowCommandTarget, rowVisitorActions } from '../client/src/fly-roster-state.js';
 import { beginLanguageRequest, emptyLanguageLedger } from '../client/src/language-reply-ledger.js';
 import { sessionKey } from '../client/src/runtime-state.js';
 import { podRosterEntry } from '../client/src/visitor-phase.js';
@@ -29,8 +29,20 @@ test('the roster lists every individual with its own session, pod state and sele
   assert.equal(buildFlyRoster({ individuals: [{}, { individualId: '' }, individuals[0]] }).length, 1);
 });
 
+test('a missing, ambiguous or incompatible resident pod never implies return or enables another visit', () => {
+  for (const first of [[], [health[0], health[0]], [{ ...health[0], phase: 'unrecognized' }],
+    [{ ...health[0], visitEpoch: null }], [{ ...health[0], owned: false }], [{ ...health[0], visitGeneration: undefined }]]) {
+    const [a, b] = buildFlyRoster({ individuals, visitorRoster: readRosterPods([...first, health[1]]) });
+    assert.equal(a.pod.phase, 'unknown');
+    assert.deepEqual(rowVisitorActions(a, { bridgeConfigured: true }), {
+      target: { individualId: 'fly-a', sessionId: 'session-a', visitor: null }, canVisit: false, canReturn: false });
+    assert.equal(b.pod.phase, 'home');
+    assert.equal(rowVisitorActions(b, { bridgeConfigured: true }).canVisit, true);
+  }
+});
+
 test('a row command reply refreshes exactly that fly\'s roster entry', () => {
-  const reply = { individualId: 'fly-a', sessionId: 'session-a', visitor: { ...health[0], phase: 'returning', running: false } };
+  const reply = { individualId: 'fly-a', sessionId: 'session-a', visitor: { ...health[0], individualSessionId: 'session-a', phase: 'returning', running: false } };
   const merged = mergeRosterReply(health, reply);
   assert.deepEqual(merged.map(entry => [entry.individualId, entry.phase, entry.worldId]), [['fly-a', 'returning', 'garden-world'], ['fly-b', 'home', null]]);
   assert.equal(merged[1], health[1], 'the reply for A never touches B');
@@ -41,6 +53,8 @@ test('a row command reply refreshes exactly that fly\'s roster entry', () => {
   // Malformed replies change nothing.
   assert.equal(mergeRosterReply(health, { individualId: '', visitor: reply.visitor }), health);
   assert.equal(mergeRosterReply(health, { individualId: 'fly-a', visitor: null }), health);
+  assert.equal(mergeRosterReply(health, { ...reply, individualId: 'fly-b' }), health);
+  assert.equal(mergeRosterReply(health, { ...reply, sessionId: 'later' }), health);
 });
 
 test('the roster line carries each fly\'s own language status', () => {

@@ -12,6 +12,11 @@ FR35 was re-derived on 2026-09-16 against the branch that adds the rendered tele
 
 FR38 and FR40 evidence and limit text were extended on 2026-10-11 against the branch that adds the [paired fixture HTTP run](PAIRED_FIXTURE_INTEGRATION.md) for [issue #21](https://github.com/atomantic/fly-garden/issues/21). Their outcomes are unchanged: FR38 stays Unmet because RNG and learned-parameter isolation cannot be substantiated, and FR40 stays a Host-factory Pass with no live-host or rendered-observer evidence. No other row was re-read on that date.
 
+The [second browser measurement](PAIRED_FIXTURE_INTEGRATION.md#second-browser-observer) at
+`4bc058d` adds a local observation to the #21 record for FR40. The browser displayed two
+independent projections from the production HTTP server with synthetic host acknowledgments.
+The historical matrix below retains its original scope. Live host rendering remains unavailable.
+
 ## Outcome taxonomy
 
 Issue #16's first acceptance criterion asks for a **passed / failed / unavailable** result per requirement. The previous snapshot had no way to say *failed*, so an evaluated negative and an unbuilt capability both collapsed into "Partial". This matrix separates the two ideas into an **Outcome** and a **Scope**.

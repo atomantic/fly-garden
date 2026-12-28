@@ -1018,6 +1018,30 @@ td button[aria-pressed="true"],
 .habitat-away .scene-footer { position: static; }
 
 .visitor-controls p { overflow-wrap: anywhere; }
+.visitor-observers summary { cursor: pointer; color: #dae8ce; font-size: 15px; }
+.visitor-observer-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: 14px;
+  margin-top: 14px;
+}
+.visitor-observation {
+  border: 1px solid #365043;
+  border-radius: 10px;
+  background: #0b1814;
+  padding: 16px;
+  overflow-wrap: anywhere;
+}
+.visitor-observation header {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  color: #c8ddb6;
+  font-size: 14px;
+}
+.visitor-observation code { font-size: 11px; color: #a4b9a3; }
+.visitor-observation .visitor-preview-stage { max-width: 640px; margin: 14px auto; }
 .visitor-controls label { display: block; margin: 16px 0; }
 .visitor-controls select { max-width: 100%; }
 .visitor-patch-preview { padding: 18px 20px 20px; background: #0b1814; }

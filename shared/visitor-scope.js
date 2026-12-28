@@ -4,8 +4,11 @@ export function visitScope({ visitGeneration, visitEpoch }) {
   return { visitGeneration, visitEpoch };
 }
 
+export function validVisitScope(value) {
+  return Number.isSafeInteger(value?.visitGeneration) && value.visitGeneration >= 0
+    && (value.visitEpoch === null || typeof value.visitEpoch === 'string' && value.visitEpoch.length > 0);
+}
+
 export function sameVisit(expected, current) {
-  return Number.isSafeInteger(expected?.visitGeneration) && expected.visitGeneration >= 0
-    && (expected.visitEpoch === null || typeof expected.visitEpoch === 'string' && expected.visitEpoch.length > 0)
-    && expected.visitGeneration === current?.visitGeneration && expected.visitEpoch === current.visitEpoch;
+  return validVisitScope(expected) && expected.visitGeneration === current?.visitGeneration && expected.visitEpoch === current.visitEpoch;
 }

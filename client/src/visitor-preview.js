@@ -1,3 +1,5 @@
+import { sameVisit } from '../../shared/visitor-scope.js';
+
 const validId = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(value);
 const integer = value => Number.isSafeInteger(value) && value >= 0;
 const poseValid = value => value && typeof value === 'object' && !Array.isArray(value)
@@ -27,7 +29,7 @@ export function deriveVisitorPreview(visitor) {
   let interaction = null;
   if (trace.action === 'interact') {
     const value = visitor.lastInteraction;
-    if (!validId(trace.objectId) || !value || value.individualId !== visitor.individualId
+    if (!validId(trace.objectId) || !value || value.individualId !== visitor.individualId || value.individualSessionId !== visitor.individualSessionId
       || value.visitEpoch !== visitor.visitEpoch || value.frameId !== trace.frameId || !integer(value.sequence)
       || value.objectId !== trace.objectId || value.effect !== 'settle' || !poseValid(value.pose)
       || value.pose.x !== trace.pose.x || value.pose.z !== trace.pose.z || value.pose.yaw !== trace.pose.yaw) {
@@ -51,6 +53,22 @@ export function deriveVisitorPreview(visitor) {
     motor: Object.freeze({ forward: trace.motor.forward, yaw: trace.motor.yaw }),
     interaction: interaction ? Object.freeze(interaction) : null,
   });
+}
+
+/** The roster and frame come from independent reads. Never relabel a response
+ * with the expected identity, or carry a marker into a later admission. */
+export function rosterPreview(scope, response, elapsedMs, lastFrame = -1) {
+  const { visitor, readAtMs } = response ?? {};
+  if (visitor?.version !== 1 || visitor.individualId !== scope.individualId
+    || visitor.individualSessionId !== scope.sessionId || !validId(scope.worldId) || visitor.worldId !== scope.worldId
+    || !sameVisit(scope, visitor) || !integer(readAtMs) || !integer(visitor.expiresAt)
+    || !Number.isFinite(elapsedMs) || elapsedMs < 0) return null;
+  // Subtract the entire round trip so browser and server clocks need not agree.
+  const remainingMs = visitor.expiresAt - readAtMs - elapsedMs;
+  if (remainingMs <= 0 || visitor.expiresAt - readAtMs > 30000) return null;
+  const preview = deriveVisitorPreview(visitor);
+  if (!preview.available || preview.frameId < lastFrame) return null;
+  return { preview, remainingMs };
 }
 
 export function projectVisitorPose(pose) {

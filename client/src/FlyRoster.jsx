@@ -18,12 +18,15 @@ function FlyRosterRow({ row, index, disabled, bridgeConfigured, panelled, onSele
       ref={radioRef} aria-label={`Select fly ${row.individualId}`} onClick={() => onSelect(row.individualId)} onKeyDown={event => onKeyDown(event, index)}>
       <strong>{row.individualId.slice(0, 8)}…</strong> · {row.resident ? 'resident' : 'saved unloaded'}
     </button>
-    <p className="fly-roster-pod" role="status">◎ {row.pod.label}{row.pod.worldId ? ` · destination ${row.pod.worldId}` : ''} · {row.pod.owned ? 'owned by the bridge' : 'home controller available'} · {row.pod.running ? 'stepping' : 'paused'}{row.language ? ` · ${LANGUAGE_STATUS[row.language]}` : ''}</p>
+    <p className="fly-roster-pod" role="status">◎ {row.pod.label}{row.pod.worldId ? ` · destination ${row.pod.worldId}` : ''}
+      {row.resident && row.pod.phase !== 'unknown' && <> · {row.pod.owned ? `owned by the bridge · ${row.pod.running ? 'stepping' : 'paused'}` : 'home controller available'}</>}
+      {row.language ? ` · ${LANGUAGE_STATUS[row.language]}` : ''}</p>
     {panelled ? <p className="muted">This fly's visitor controls are in its panel below.</p> : <div className="actions">
       {canReturn && <button type="button" onClick={() => commands.perform('home')}>Return home (paused)</button>}
       {canVisit && (commands.capabilities
         ? <VisitRequestForm capabilities={commands.capabilities} world={commands.world} setWorld={commands.setWorld} disabled={commands.busy} onAdmit={() => commands.perform('admit')} />
         : <button type="button" disabled={commands.busy} onClick={() => commands.perform('discover')}>Check worlds</button>)}
+      {row.pod.phase === 'unknown' && <span className="muted">Waiting for current visitor status.</span>}
       {!target && <span className="muted">{row.resident ? 'Runtime session unknown; refresh before a visit.' : 'Load paused before a visit.'}</span>}
     </div>}
     {commands.error && <p role="alert">{commands.error}</p>}

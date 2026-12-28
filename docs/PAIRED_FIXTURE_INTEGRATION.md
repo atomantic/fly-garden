@@ -148,6 +148,40 @@ FR-36 remains unavailable and FR-37 through FR-40 are partial in this run. See t
 [requirement evidence matrix](REQUIREMENT_EVIDENCE.md) for the broader historical inventory and
 [observatory accessibility](OBSERVATORY_ACCESSIBILITY.md) for keyboard selection and request attribution.
 
+## Second browser observer
+
+The [paired observer spec](../tests/browser/paired-observer.spec.js) is a separate, opt-in browser
+measurement. Run it after installing the locked dependencies and the pinned Chromium shell.
+
+```sh
+FLY_GARDEN_BROWSER_PAIR=1 npm run test:browser -- --project=fly-roster --project=paired-observer
+```
+
+This command explicitly advances **two disposable synthetic fixtures**. The paired spec starts
+a separate loopback server with the production build, a temporary identity store and the
+[in-process host double](../scripts/fixture-integration/paired-host-double.js). One page's HTTP
+client sends scoped commands. A second browser context opens **Observe visitors together** by
+keyboard. No managed host, external credential, provider or full graph participates.
+
+On 2026-12-28 at clean source `4bc058dc644c56ed894f679d3260f9a94a0108e4`, Node 26.15.1,
+Playwright 1.63.0 and Chrome Headless Shell 153.0.8010.12 with SwiftShader, the five roster
+cases and the paired spec passed in 25.9 seconds. The paired spec took 12.9 seconds including
+browser waits. This timing measures one test run and cannot establish population throughput.
+
+| Observation | Result |
+| --- | --- |
+| Home and split | Opening the view caused zero host calls. A paused admission had its own panel and zero steps. No marker appeared before a frame. |
+| Simultaneous visits | The second page displayed distinct IDs and epochs. To expose swaps, the double set movement acknowledgments to fixed x positions −0.25 and +0.25. The SVG markers landed at x 290 and 350 respectively. |
+| Interaction | A’s allowlisted settle appeared at x 320 with its object label. B retained its movement label and showed no contact. |
+| Read failure and recovery | Interrupting A’s local GET hid A’s marker alone. It reappeared after recovery. The two panels fit their container at 390 px viewport width. |
+| Return and re-entry | Returning A removed its panel and left B visible under the same epoch. A’s fresh grant carried no previous marker. Both returned. Three admissions, three leaves, zero active leases and zero requests outside lease scope. |
+| Authority | The observing page issued only GETs and requested no capability discovery. |
+
+This adds **local browser** evidence to FR-40. The synthetic acknowledgment positions test
+attribution only. No human observed a managed world, no peer sensing was measured and no
+natural behavior, sex difference or learning can be inferred. The original HTTP report and
+its unavailable managed-host result remain unchanged.
+
 ## Remaining managed-host evidence
 
 Issue #21 still needs a supported managed host with owner-approved access for two distinct IDs

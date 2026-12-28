@@ -63,6 +63,10 @@ test('visitor HTTP is local-only by default, requires exact same-origin envelope
   assert.equal((await health()).available, true);
   assert.deepEqual((await health()).individuals, [{ individualId: s.id, phase: 'visiting', owned: true, running: false, worldId: 'garden-world', ...visitScope(admitted.visitor) }]);
   assert.equal((await health()).capacity, 2);
+  const observed = await (await fetch(path)).json();
+  assert.deepEqual(observed.visitor, admitted.visitor);
+  assert(Number.isSafeInteger(observed.readAtMs));
+  assert(observed.readAtMs < observed.visitor.expiresAt && observed.visitor.expiresAt - observed.readAtMs <= 30000);
   assert.equal(admitted.state.environmentAdapter.attached, false); assert.equal(s.wire.counts().observations, 0);
   const current = await s.state(); const forbidden = await fetch(`${s.base}/api/individuals/${s.id}/control`, { method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ protocolVersion: 1, individualId: s.id, sessionId: current.sessionId, sequence: current.commandSequence + 1, action: 'start' }) });

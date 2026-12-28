@@ -287,7 +287,7 @@ export function createServer({ runtime = createRuntime(), identities = null, dis
               try { capabilities = await visitors.capabilities(id); }
               catch (error) { capabilities = { available: false, worldIds: [], reason: error.statusCode ? error.message : 'Visitor capabilities unavailable.' }; }
             }
-            return json(response, 200, { visitor: visitors.snapshot(id), ...(capabilities ? { capabilities } : {}) });
+            return json(response, 200, { visitor: visitors.snapshot(id), readAtMs: Date.now(), ...(capabilities ? { capabilities } : {}) });
           }
           if (request.method !== 'POST') throw new RuntimeError('Use POST for visitor operations.', 405);
           if (url.search) throw new RuntimeError('Visitor commands do not accept query parameters.');
