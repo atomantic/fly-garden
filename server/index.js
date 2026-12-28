@@ -15,6 +15,7 @@ import { createLanguageService } from './language-service.js';
 import { createOllamaLanguageProvider } from './ollama-language-provider.js';
 import { createManagedVisitorBridge } from './managed-visitor-bridge.js';
 import { visitorConfigurationOf } from './managed-visitor-transport.js';
+import { sameVisit } from '../shared/visitor-scope.js';
 import { createSharedHttp } from './shared-http.js';
 import { createSharedCreativeSessions, fixtureActionBatch } from './shared-creative-session.js';
 import { createSharedCreativeHttp } from './shared-creative-http.js';
@@ -212,7 +213,8 @@ export function createServer({ runtime = createRuntime(), identities = null, dis
                 configurationCode: visitorConfiguration.code,
                 unresolvedSettings: visitorConfiguration.unresolved,
                 capacity: visitorStates[0]?.hostCapacity ?? null,
-                individuals: visitorStates.map(({ individualId, phase, owned, running, worldId }) => ({ individualId, phase, owned, running, worldId })),
+                individuals: visitorStates.map(({ individualId, phase, owned, running, worldId, visitGeneration, visitEpoch }) =>
+                  ({ individualId, phase, owned, running, worldId, visitGeneration, visitEpoch })),
               },
             llm: state.capabilities.llm, population: identities ? population() : null,
             environmentCaptureFailure,
@@ -290,15 +292,20 @@ export function createServer({ runtime = createRuntime(), identities = null, dis
           if (request.method !== 'POST') throw new RuntimeError('Use POST for visitor operations.', 405);
           if (url.search) throw new RuntimeError('Visitor commands do not accept query parameters.');
           const body = await readBody(request);
-          validateCommand(body, ['operation', 'payload'], id);
           if (!['admit', 'start', 'pause', 'rest', 'home', 'interact'].includes(body.operation)) throw new RuntimeError('Unknown visitor operation.');
           if (!body.payload || typeof body.payload !== 'object' || Array.isArray(body.payload)
-            || (body.operation === 'admit' ? Object.keys(body.payload).length !== 1 || typeof body.payload.worldId !== 'string'
-              : Object.keys(body.payload).length !== 0)) throw new RuntimeError('Invalid visitor payload.');
-          response.once('close', () => { if (!response.writableEnded) visitors.lifecycle(id).catch(() => {}); });
-          if (body.operation === 'admit') await visitors.admit(id, body.payload);
-          else await visitors.control(id, body.operation);
-          return json(response, 200, { state: snapshot(id), visitor: visitors.snapshot(id) });
+            || body.operation === 'admit' && (Object.keys(body.payload).length !== 1 || typeof body.payload.worldId !== 'string'))
+            throw new RuntimeError('Invalid visitor payload.');
+          if (body.operation !== 'admit' && (Object.keys(body.payload).length !== 2 || !sameVisit(body.payload, visitors.snapshot(id))))
+            throw new RuntimeError('Visit changed or missing from command. Refresh before issuing a visitor command.', 409);
+          validateCommand(body, ['operation', 'payload'], id);
+          const onPending = cancel => response.once('close', () => { if (!response.writableEnded) cancel().catch(() => {}); });
+          if (body.operation === 'admit') await visitors.admit(id, body.payload, onPending);
+          else await visitors.control(id, body.operation, onPending);
+          const state = snapshot(id);
+          if (state.sessionId !== body.sessionId || body.operation !== 'admit' && state.visitor.visitGeneration !== body.payload.visitGeneration)
+            throw new RuntimeError('Visitor command was superseded. Refresh before issuing a visitor command.', 409);
+          return json(response, 200, { state, visitor: state.visitor });
         }
         const languageRoute = /^\/api\/individuals\/([0-9a-f-]+)\/language$/.exec(url.pathname);
         if (language && languageRoute) {

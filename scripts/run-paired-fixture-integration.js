@@ -6,10 +6,12 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { visitScope } from '../shared/visitor-scope.js';
 import { openIdentityStore } from '../server/identity-store.js';
 import { openCapacityStore } from '../server/population-capacity.js';
 import { createServer } from '../server/index.js';
-import { RUNTIME_DATASET } from '../server/runtime.js';
+import { createRuntime, RUNTIME_DATASET } from '../server/runtime.js';
+import { encodeRetinalRgb } from '../server/environment-adapter.js';
 import { podRosterEntry } from '../client/src/visitor-phase.js';
 import { createPairedHostDouble } from './fixture-integration/paired-host-double.js';
 
@@ -21,14 +23,16 @@ const DISCONNECT_CHECK = 'host-wide-disconnect-with-confirmed-cleanup', UNREACHA
 const BUDGET_REFUSAL = 'Language budget exhausted.';
 const OLDER_HOST_REFUSAL = 'Host negotiated 1 concurrent managed visitor; the existing visit was left undisturbed.';
 const WORLD = 'fixture-world', LATE_REPLY = 'LATE-SYNTHETIC-REPLY-MUST-NOT-BE-DELIVERED';
-const UNSUPPORTED = ['rng', 'plasticity', 'refractory', 'delayBuffers', 'embodiment'];
+const UNSUPPORTED = ['rng', 'plasticity', 'refractory', 'delayBuffers', 'embodiment', 'plasticityGains', 'eligibilityTraces', 'worldPhase', 'bodyPose'];
+const GRAY = { A: 32, B: 160 };
+const SHARED_CHECK = 'shared-pair-pauses-and-separates-before-departure';
 const unavailable = [
   ['live-managed-host', 'No PortOS/Eidoverse process, production broker or credential is used; capacity is published by an in-process host double.'],
   ['rendered-observer', 'The second observer is an independent local HTTP reader. No browser, rendered host scene or human observer is exercised.'],
   ['admin-ui-selection', 'Per-fly controls, keyboard selection and late-reply attribution after a browser selection change are not exercised; only the server contracts behind them are.'],
   ['full-connectome-embodiment', 'Only the synthetic 32-neuron fixture is loaded; no MaleCNS or BANC profile is involved.'],
   ['retained-learning', 'Fixture has no plasticity or RNG state; the separate learning campaign remains negative.'],
-  ['shared-habitat-coupling', 'Both flies are independent residents. No shared session, synchronized barrier or coupled world clock is created.'],
+  ['shared-habitat-coupling', 'The shared barrier receives synthetic rasters. No rendered peer perception, mixed graph or host coupling is exercised.'],
   ['language-provider', 'Budgets are exercised against an in-process synthetic provider double. No real provider, model or network is used.'],
   ['lease-expiry-campaign', 'Leases are 30 s and the run ends well before one expires; time-based expiry is covered only by the bridge unit tests.'],
   ['production-restart', 'Temporary-store reopen is not fresh-clone, PM2 or worker-crash verification.'],
@@ -72,6 +76,7 @@ export function assertVisitContinuity(before, after) {
   assert(after.tick >= before.tick);
   const elapsedMs = after.simTimeMs - before.simTimeMs;
   assert(Number.isFinite(elapsedMs) && elapsedMs >= 0);
+  assert.equal(elapsedMs, (after.tick - before.tick) * 5);
   // Without a cooldown that outlasts the visit, a reset to zero would be indistinguishable from decay.
   assert(before.chemistry.some(entry => entry.cooldownRemainingMs > elapsedMs));
   const ledger = entries => entries.map(({ activeUntilMs, ...rest }) => rest);
@@ -89,12 +94,27 @@ export function assertVisitContinuity(before, after) {
   }
 }
 
+/** Offline replay of the saved fixture dynamics only. The split home interval precedes
+ * this individual's first host frame. No optional delivery is active at the baseline. */
+export function assertNeuralReplay(saved, returned, { homeSteps, hostSteps, gray }) {
+  assert.equal(returned.individualId, saved.individualId);
+  assert(Number.isSafeInteger(homeSteps) && homeSteps >= 0);
+  assert(Number.isSafeInteger(hostSteps) && hostSteps > 0);
+  assert.equal(returned.dynamics.tick, saved.dynamics.tick + homeSteps + hostSteps);
+  const replay = createRuntime({ individualId: saved.individualId, checkpoint: saved });
+  const retinalCurrents = encodeRetinalRgb(Array(96).fill(gray));
+  replay.control('start');
+  for (let i = 0; i < homeSteps; i++) replay.step();
+  for (let i = 0; i < hostSteps; i++) replay.step({ retinalCurrents });
+  assert.deepEqual(returned.dynamics, replay.checkpoint().dynamics);
+}
+
 /** Explicit bounded test run. Never opens the user's catalog, discovers a host, or calls a real provider.
  * `onFailure(error, step)` lets a local caller see the raw cause; it is never copied into the report. */
 export async function runPairedFixtureIntegration({ hostFactory = createPairedHostDouble, onFailure = () => {} } = {}) {
   const startedAt = performance.now();
   const report = { schemaVersion: 1, scope: 'synthetic-fixture-http-paired-integration',
-    disclosure: 'Two independent synthetic fixtures, an in-process host double and a synthetic provider double; not a live Eidoverse, rendered garden, shared habitat, learning or biological acceptance.',
+    disclosure: 'Two synthetic fixtures, one shared barrier before separation and independent visits to an in-process host double. No live Eidoverse, rendered garden, real provider, learning or biological acceptance.',
     provenance: provenance(), checks: [], requirements: [], unavailable: unavailable.map(([id, reason]) => ({ id, outcome: 'unavailable', reason })),
     integrationAcceptance: 'unavailable' };
   const directory = mkdtempSync(join(tmpdir(), 'fly-paired-integration-'));
@@ -111,12 +131,17 @@ export async function runPairedFixtureIntegration({ hostFactory = createPairedHo
   };
   const get = async path => { const result = await request('GET', path); assert.equal(result.status, 200); return result.body; };
   const state = id => get(`/api/individuals/${id}`);
-  const attempt = async (id, path, body) => {
-    const current = await state(id);
+  const attempt = async (id, path, body, previous) => {
+    const current = previous ?? await state(id);
+    if (path === 'visitor' && body.operation !== 'admit') body = { ...body, payload: visitScope(current.visitor) };
     return request('POST', `/api/individuals/${id}/${path}`, { protocolVersion: 1, individualId: id,
       sessionId: current.sessionId, sequence: current.commandSequence + 1, ...body });
   };
-  const send = async (id, path, body) => { const result = await attempt(id, path, body); assert.equal(result.status, 200, `${path} ${result.status}`); return result.body; };
+  const send = async (id, path, body, previous) => {
+    const result = await attempt(id, path, body, previous);
+    assert.equal(result.status, 200, `${path} ${result.status}`);
+    return result.body;
+  };
   const visit = (id, operation, payload = {}) => send(id, 'visitor', { operation, payload });
   const tryVisit = (id, operation, payload = {}) => attempt(id, 'visitor', { operation, payload });
   const control = (id, action) => send(id, 'control', { action });
@@ -154,6 +179,65 @@ export async function runPairedFixtureIntegration({ hostFactory = createPairedHo
     return after;
   };
 
+  async function separateSharedPair() {
+    const members = await Promise.all([A, B].map(async individualId => {
+      const current = await state(individualId);
+      return { protocolVersion: 1, individualId, sessionId: current.sessionId, sequence: current.commandSequence + 1 };
+    }));
+    const joined = await request('POST', '/api/shared/join', { protocolVersion: 1, members });
+    assert.equal(joined.status, 200);
+    const { shared, controllerToken } = joined.body;
+    assert.equal(shared.status, 'paused');
+    const coupledAdmission = await tryVisit(A, 'admit', { worldId: WORLD });
+    assert.equal(coupledAdmission.status, 409); assert.match(coupledAdmission.body.error, /explicitly separate/);
+    assert.equal(host.counts().calls, 0);
+    const sharedPath = `/api/shared/${shared.sharedId}`;
+    const sharedControl = async (world, action) => {
+      const result = await request('POST', `${sharedPath}/control`, { protocolVersion: 1, action,
+        sharedId: world.sharedId, worldEpoch: world.worldEpoch, sequence: world.commandSequence + 1 });
+      assert.equal(result.status, 200);
+      return result.body;
+    };
+    const runningPair = (await sharedControl(shared, 'start')).shared;
+    const batch = world => ({ controllerToken, worldEpoch: world.worldEpoch, worldTick: world.tick,
+      frames: world.participants.map(member => ({ version: 1, individualId: member.individualId,
+        sessionId: member.sessionId, environmentEpoch: world.worldEpoch, frameId: world.tick, simTimeMs: member.simTimeMs,
+        capturedAtMs: Date.now(), camera: 'controller', width: 8, height: 4,
+        rgb: Array(96).fill(member.individualId === A ? GRAY.A : GRAY.B) })) });
+    const committed = await request('POST', `${sharedPath}/frames`, batch(runningPair));
+    assert.equal(committed.status, 200);
+    const boundary = committed.body.shared;
+    assert.equal(boundary.tick, 1); assert.equal(boundary.worldTimeMs, 5);
+    assert.notDeepEqual(committed.body.members[0].neural, committed.body.members[1].neural);
+    const incomplete = batch(boundary);
+    incomplete.frames.pop();
+    assert.equal((await request('POST', `${sharedPath}/frames`, incomplete)).status, 409);
+    // No further frames. The scheduler must stop the entire coupled world on loss of input.
+    await waitFor(A, value => value.status === 'paused');
+    const stopped = await get(sharedPath);
+    assert.equal(stopped.shared.status, 'paused');
+    assert.match(stopped.shared.reason, /controller observation unavailable/);
+    assert.deepEqual(stopped.members.map(value => value.status), ['paused', 'paused']);
+    assert.notEqual(stopped.shared.worldEpoch, boundary.worldEpoch);
+    assert.equal(stopped.shared.tick, 1);
+    assert.equal((await request('POST', `${sharedPath}/frames`, batch(boundary))).status, 409);
+    const separated = await sharedControl(stopped.shared, 'separate');
+    assert.equal(separated.shared.status, 'separated');
+    assert.deepEqual(separated.members.map(value => value.individualId), [A, B]);
+    for (const value of separated.members) {
+      const prior = committed.body.members.find(item => item.individualId === value.individualId);
+      assert.equal(value.sharedSession, null); assert.equal(value.sessionId, prior.sessionId);
+      assert.equal(value.status, 'paused'); assert.equal(value.tick, 1); assert.deepEqual(value.neural, prior.neural);
+    }
+    assert.equal(host.counts().calls, 0);
+    check(SHARED_CHECK, { admissionWhileCoupledRefused: true, committedWorldMs: boundary.worldTimeMs,
+      missingMemberBatchRefused: true, staleInputPausedBoth: true, oldEpochRefused: true,
+      explicitSeparationPreservedBothNeuralStates: true, hostCalls: 0 });
+    return async () => {
+      assert.equal((await request('POST', `${sharedPath}/frames`, batch(boundary))).status, 404);
+    };
+  }
+
   try {
     store = openIdentityStore(identityDirectory); A = store.primaryId;
     capacity = openCapacityStore(capacityDirectory);
@@ -163,7 +247,8 @@ export async function runPairedFixtureIntegration({ hostFactory = createPairedHo
     step = 'local-capacity-admits-two-and-refuses-a-third';
     const primary = await state(A);
     const created = await request('POST', '/api/individuals', { protocolVersion: 1, individualId: A, sessionId: primary.sessionId, sequence: primary.commandSequence + 1 });
-    assert.equal(created.status, 200); B = created.body.individualId; host.allow(B);
+    assert.equal(created.status, 200); B = created.body.individualId;
+    host.allow(A, GRAY.A); host.allow(B, GRAY.B);
     assert.notEqual(B, A); assert.equal((await state(B)).status, 'saved-unloaded');
     const refusedAtOne = await attempt(B, 'load', {});
     assert.equal(refusedAtOne.status, 409); assert.match(refusedAtOne.body.error, /resident capacity is exhausted/);
@@ -187,6 +272,9 @@ export async function runPairedFixtureIntegration({ hostFactory = createPairedHo
       distinctSessions: true, bothPausedAtTickZero: true, hostCalls: 0,
       note: 'Local resident capacity is a separate setting from the host-negotiated visitor capacity; admission inputs here are fixed synthetic constants.' });
 
+    step = SHARED_CHECK;
+    const assertSeparatedControllerRefused = await separateSharedPair();
+
     step = 'home-state-per-individual';
     for (const id of [A, B]) {
       await control(id, 'start');
@@ -195,18 +283,25 @@ export async function runPairedFixtureIntegration({ hostFactory = createPairedHo
     }
     const attached = {};
     for (const id of [A, B]) attached[id] = await send(id, 'environment', { action: 'attach' });
-    for (const id of [A, B]) { await control(id, 'start'); await send(id, 'artifacts', { action: 'start' }); }
+    const cameraStates = {};
+    await Promise.all([A, B].map(async id => {
+      const running = await send(id, 'control', { action: 'start' }, attached[id]);
+      cameraStates[id] = await send(id, 'artifacts', { action: 'start' }, running);
+    }));
     const lastFrame = {}; let frames = 0;
     for (let frameId = 0; frameId < 12; frameId++) {
       // Interleaved on purpose: neither fly's clock, lease or artifact may absorb the other's frame.
-      for (const id of [A, B]) {
-        const current = await state(id);
+      await Promise.all([A, B].map(async id => {
+        // Use the acknowledged state of this camera's preceding frame. No extra
+        // polling round trips between the two independent controller deadlines.
+        const current = cameraStates[id];
         lastFrame[id] = { version: 1, individualId: id, sessionId: current.sessionId,
           environmentEpoch: current.environmentAdapter.environmentEpoch, controllerToken: attached[id].controllerToken,
           frameId, simTimeMs: current.simTimeMs, capturedAtMs: Date.now(), camera: 'controller', width: 8, height: 4, rgb: Array(96).fill(255) };
         const result = await request('POST', `/api/individuals/${id}/environment/frames`, lastFrame[id]);
-        assert.equal(result.status, 200); frames++;
-      }
+        assert.equal(result.status, 200); cameraStates[id] = result.body.state;
+      }));
+      frames += 2;
     }
     const crossed = await request('POST', `/api/individuals/${B}/environment/frames`, lastFrame[A]);
     assert.equal(crossed.status, 409);
@@ -214,7 +309,9 @@ export async function runPairedFixtureIntegration({ hostFactory = createPairedHo
     // Releasing the home camera lease returns each fly to timer-driven stepping, so it can later run at home while its partner is away.
     for (const id of [A, B]) {
       await send(id, 'artifacts', { action: 'stop' }); await control(id, 'pause'); await send(id, 'environment', { action: 'detach' });
-      assert.equal((await state(id)).environmentAdapter.attached, false); await send(id, 'checkpoints', {});
+      assert.equal((await state(id)).environmentAdapter.attached, false);
+      // End optional input explicitly, retaining the spent reservation and cooldown for replay.
+      await control(id, 'home'); await send(id, 'checkpoints', {});
     }
     const artifacts = {};
     for (const [label, id] of [['A', A], ['B', B]]) {
@@ -235,6 +332,7 @@ export async function runPairedFixtureIntegration({ hostFactory = createPairedHo
     const baseline = { [A]: baselineOf(await state(A)), [B]: baselineOf(await state(B)) };
     for (const id of [A, B]) {
       assert(baseline[id].stimulusPolicy.entries.some(entry => entry.effect === 'nectar'));
+      assert(baseline[id].chemistry.every(entry => entry.remainingMs === 0));
       assert(baseline[id].persistence.checkpointCount > 1);
     }
     assert.notEqual(baseline[A].stimulusPolicy.individualId, baseline[B].stimulusPolicy.individualId);
@@ -303,17 +401,19 @@ export async function runPairedFixtureIntegration({ hostFactory = createPairedHo
     const awayA = await state(A);
     assert.equal(awayA.visitor.owned, true); assert.equal(awayA.status, 'paused'); assert.equal(awayA.environmentAdapter.attached, false);
     assert.equal(awayA.visitor.visitEpoch, epochA1);
+    await assertSeparatedControllerRefused();
     const localControl = await attempt(A, 'control', { action: 'start' });
     assert.equal(localControl.status, 409); assert.match(localControl.body.error, /managed visitor owns this individual/);
     const homeBefore = await state(B); assert.equal(atHome(homeBefore), true);
     await control(B, 'start'); const homeRunning = await advanced(B, homeBefore.tick, 3); await control(B, 'pause');
+    const splitSteps = (await state(B)).tick - homeBefore.tick;
     const tickA = (await state(A)).tick; await delay(150);
     assert.equal((await state(A)).tick, tickA);
     assert.equal(host.counts().leased.length, 1); assert.deepEqual(host.counts().leased, [A]);
     const pods = (await get('/api/health')).eidoverse.individuals.map(podRosterEntry);
     const podOf = id => pods.find(entry => entry.individualId === id);
     assert.equal(podOf(A).phase, 'visiting'); assert.equal(podOf(B).phase, 'home'); assert.notEqual(podOf(A).label, podOf(B).label);
-    check(step, { visitor: 'A', atHome: 'B', homeControlsStayAvailableForB: homeRunning.tick > homeBefore.tick, awayFlyDidNotStep: true,
+    check(step, { visitor: 'A', atHome: 'B', separatedControllerRefused: true, homeControlsStayAvailableForB: homeRunning.tick > homeBefore.tick, awayFlyDidNotStep: true,
       localControlOfAwayFlyRefused: true, hostLeases: host.counts().leased.length,
       podLabels: { A: podOf(A).label, B: podOf(B).label } });
 
@@ -341,12 +441,22 @@ export async function runPairedFixtureIntegration({ hostFactory = createPairedHo
     assert(distinct([observed.A.visitEpoch, observed.B.visitEpoch]));
     assert(distinct([observed.A.individualSessionId, observed.B.individualSessionId]));
     assert(distinct([observed.A.lastTrace.individualId, observed.B.lastTrace.individualId]));
+    for (const [label, id] of [['A', A], ['B', B]]) {
+      assert.equal(observed[label].lastTrace.action, 'move');
+      await visit(id, 'interact');
+      const contact = await waitFor(id, value => value.visitor.lastInteraction !== null);
+      const interaction = contact.visitor.lastInteraction;
+      assert.equal(interaction.individualId, id);
+      assert.equal(interaction.visitEpoch, observed[label].visitEpoch);
+      assert.equal(interaction.objectId, 'fixture-flower'); assert.equal(interaction.effect, 'settle');
+      await visit(id, 'interact');
+    }
     const health = (await get('/api/health')).eidoverse;
     assert.deepEqual([A, B].map(id => health.individuals.find(entry => entry.individualId === id).phase), ['visiting', 'visiting']);
     assert.equal(health.capacity, 2);
     assert(host.stepsFor(A) >= 3 && host.stepsFor(B) >= 3);
     check(step, { negotiatedCapacity: 2, duplicateAdmissionOfOwnedFlyRefused: true, distinctVisitEpochs: [observed.A.visitEpoch, observed.B.visitEpoch],
-      distinctIndividuals: true, tracesAttributedToOwnIndividualEpochAndSession: true,
+      distinctIndividuals: true, tracesAttributedToOwnIndividualEpochAndSession: true, settledInteractionAttributedPerFly: true,
       hostLeases: host.counts().leased.length, ticksAdvanced: { A: movedA.tick - stepA.tick, B: movedB.tick - stepB.tick },
       secondObserver: 'local-http-reader-not-rendered' });
 
@@ -377,7 +487,14 @@ export async function runPairedFixtureIntegration({ hostFactory = createPairedHo
     }
 
     step = 'independent-return-in-both-directions';
-    const readmitted = await visit(A, 'admit', { worldId: WORLD }); await visit(A, 'start');
+    const readmitted = await visit(A, 'admit', { worldId: WORLD });
+    const stale = await request('POST', `/api/individuals/${A}/visitor`, { protocolVersion: 1, individualId: A,
+      sessionId: readmitted.state.sessionId, sequence: readmitted.state.commandSequence + 1,
+      operation: 'home', payload: visitScope(awayA.visitor) });
+    assert.equal(stale.status, 409); assert.match(stale.body.error, /Visit changed/);
+    assert.equal((await state(A)).visitor.visitEpoch, readmitted.visitor.visitEpoch);
+    assert.equal((await state(B)).visitor.visitEpoch, epochB1);
+    await visit(A, 'start');
     const epochA3 = readmitted.visitor.visitEpoch;
     const beforeReturnB = await state(B);
     await visit(B, 'home'); const returnedB = await state(B);
@@ -387,7 +504,7 @@ export async function runPairedFixtureIntegration({ hostFactory = createPairedHo
     assert.equal(returnedB.sessionId, beforeReturnB.sessionId);
     await visit(A, 'home'); assert.equal(atHome(await state(A)), true);
     assert.deepEqual(host.counts().leased, []);
-    check(step, { bReturnedWhileAVisitedAndKeptStepping: true, aReturnedLastFromItsOwnFreshGrant: true, noLeasesRemain: true,
+    check(step, { previousVisitReturnRefused: true, bReturnedWhileAVisitedAndKeptStepping: true, aReturnedLastFromItsOwnFreshGrant: true, noLeasesRemain: true,
       note: 'The opposite direction, A leaving while B stays, is the revocation check above.' });
 
     for (const [mode, id] of [['disconnect', DISCONNECT_CHECK], ['unreachable', UNREACHABLE_CHECK]]) {
@@ -430,11 +547,22 @@ export async function runPairedFixtureIntegration({ hostFactory = createPairedHo
       assertVisitContinuity(baseline[id], finalState[id]);
       assert(finalState[id].tick > baseline[id].tick); assert(finalState[id].stimulusPolicy.simTimeMs > baseline[id].stimulusPolicy.simTimeMs);
     }
-    const checkpoints = {};
-    for (const id of [A, B]) {
-      checkpoints[id] = (await get(`/api/individuals/${id}/checkpoints`)).checkpoints.filter(checkpoint => checkpoint.payload);
-      for (const checkpoint of checkpoints[id]) assert.deepEqual(Object.keys(checkpoint.payload.unsupported).sort(), [...UNSUPPORTED].sort());
-      for (const checkpoint of checkpoints[id]) assert(Object.values(checkpoint.payload.unsupported).every(value => value === null));
+    for (const [label, id] of [['A', A], ['B', B]]) {
+      // HTTP deliberately returns metadata only. Inspect the disposable store locally,
+      // without putting the checkpoint or any neural arrays in the report.
+      const head = baseline[id].persistence.checkpointId;
+      const { checkpoints } = await get(`/api/individuals/${id}/checkpoints`);
+      assert(checkpoints.some(item => item.checkpointId === head));
+      assert(checkpoints.every(item => !Object.hasOwn(item, 'payload')));
+      const saved = store.readCrossCatalogPayload(id, head).payload;
+      const returned = store.peekLiveCheckpoint(id).payload;
+      assert.equal(saved.individualId, id); assert.equal(saved.dynamics.tick, baseline[id].tick);
+      assert.equal(returned.dynamics.tick, finalState[id].tick);
+      for (const payload of [saved, returned]) {
+        assert.deepEqual(Object.keys(payload.unsupported).sort(), [...UNSUPPORTED].sort());
+        assert(Object.values(payload.unsupported).every(value => value === null));
+      }
+      assertNeuralReplay(saved, returned, { homeSteps: id === B ? splitSteps : 0, hostSteps: host.stepsFor(id), gray: GRAY[label] });
     }
     const finalLanguage = { A: await languageView(A), B: await languageView(B) };
     assert.deepEqual(finalLanguage.A.reserved, { calls: 2, tokens: 8192, spendMicros: 200 });
@@ -442,14 +570,17 @@ export async function runPairedFixtureIntegration({ hostFactory = createPairedHo
     assert.equal(finalLanguage.A.armed, false); assert.equal(finalLanguage.B.armed, false);
     assert.equal(host.counts().scopeViolations, 0); assert.deepEqual(host.counts().leased, []);
     const epochList = { A: host.epochsFor(A), B: host.epochsFor(B) };
+    assert(distinct([...epochList.A, ...epochList.B]));
     check(step, { identityAndSessionPreservedPerFly: true, checkpointLineagePreservedPerFly: true, stimulusLedgerPreservedPerFly: true,
+      neuralReplay: { exactMatch: true, tolerance: 0, fields: ['tick', 'potentials', 'firing', 'spikeHistory'],
+        homeSteps: { A: 0, B: splitSteps }, hostRasterGray: GRAY },
       chemicalCooldownsDecayedExactlyWithSimulatedTime: true, noRestoreDuringAnyVisit: true,
       simulatedMsElapsed: { A: finalState[A].simTimeMs - baseline[A].simTimeMs, B: finalState[B].simTimeMs - baseline[B].simTimeMs },
       ticksBeforeAndAfter: { A: [baseline[A].tick, finalState[A].tick], B: [baseline[B].tick, finalState[B].tick] },
       hostSteps: { A: host.stepsFor(A), B: host.stepsFor(B) }, epochsIssued: epochList,
       languageReservationsNeverRefunded: true, languageDisarmedByEachDeparture: true, hostScopeViolations: host.counts().scopeViolations,
       notCarriedBecauseUnsupported: UNSUPPORTED,
-      note: 'RNG, plasticity, refractory state, delay buffers and embodiment are recorded as unsupported nulls; nothing about them was preserved or tested.' });
+      note: 'All listed unsupported fields were verified null in both saved and returned fixture payloads. No RNG or learned state exists to compare.' });
 
     step = 'older-host-refuses-second-visitor';
     for (const id of [A, B]) await send(id, 'checkpoints', {});
@@ -533,11 +664,14 @@ function requirementsFor(checks) {
       clause('Configured resident ceiling admits two and refuses a third without disturbing residents', ['local-capacity-admits-two-and-refuses-a-third']),
       clause('Preflight against measured memory headroom', [], 'Memory inputs are fixed synthetic constants, so headroom is not measured here.')]),
     requirement('FR-38', [
+      clause('Exact replay of the supported neural dynamics from each pre-visit checkpoint', ['paired-round-trip-continuity']),
       clause('Isolated identity, session and checkpoint lineage per fly', ['home-state-per-individual', 'paired-round-trip-continuity']),
       clause('Isolated chemical and stimulus-reservation state per fly', ['home-state-per-individual', 'paired-round-trip-continuity']),
       clause('Late provider replies and per-fly budgets retain their original recipient', ['per-individual-language-budgets', 'late-provider-reply-keeps-its-recipient']),
       clause('Isolated RNG and learning state per fly', [], 'RNG and plasticity are unsupported nulls in the fixture checkpoint; there is nothing to isolate or compare.')]),
-    requirement('FR-39', [clause('Individuals couple only through declared senses and a synchronized world clock', [], 'No shared session is created; both flies run independently.')]),
+    requirement('FR-39', [
+      clause('Shared barrier, stale-input pause and explicit separation before any visit', [SHARED_CHECK]),
+      clause('Rendered peer perception and coupled host observations', [], 'Synthetic raster batches exercise the barrier only. Visitors run independently.')]),
     requirement('FR-40', [
       clause('Two-at-home, split-location and two-visiting cases with distinct admissions and epochs', ['split-location-a-visits-b-home', 'both-visiting-with-distinct-epochs', 'independent-return-in-both-directions']),
       clause('Rejection or revocation of one visitor cannot control another', ['revocation-of-a-leaves-b-visiting', 'peer-scope-reply-for-a-cannot-command-b', 'stale-epoch-reply-for-a-cannot-command-b']),

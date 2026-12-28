@@ -34,9 +34,10 @@ export function useVisitorCommands(target, { onMutation = () => {}, onBusyChange
         if (!next || !Array.isArray(next.worldIds) || !next.worldIds.every(id => typeof id === 'string')) throw new Error(next?.reason || 'Host capability discovery unavailable.');
         setCapabilities(next); setWorld(current => next.worldIds.includes(current) ? current : next.worldIds[0] ?? '');
       } else {
-        const value = await postVisitorCommand({ individualId, sessionId }, operation, operation === 'admit' ? { worldId: world } : {}, controller.signal);
+        const value = await postVisitorCommand(target, operation, operation === 'admit' ? { worldId: world } : {}, controller.signal);
         if (!mounted.current || ticket !== generation.current) return;
         if (value.state?.individualId !== individualId || value.state?.sessionId !== sessionId) throw new Error('Visitor reply belongs to a different runtime session.');
+        if (operation === 'admit' && value.state.visitor?.phase === 'blocked') setError(value.state.visitor.reason);
         mutationRef.current(value.state);
       }
     } catch (e) {

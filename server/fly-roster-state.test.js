@@ -13,8 +13,8 @@ const individuals = [
   { individualId: 'fly-c', resident: false, sessionId: null },
 ];
 const health = [
-  { individualId: 'fly-a', phase: 'visiting', owned: true, running: true, worldId: 'garden-world' },
-  { individualId: 'fly-b', phase: 'home', owned: false, running: false, worldId: null },
+  { individualId: 'fly-a', visitGeneration: 1, visitEpoch: 'epoch-a', phase: 'visiting', owned: true, running: true, worldId: 'garden-world' },
+  { individualId: 'fly-b', visitGeneration: 0, visitEpoch: null, phase: 'home', owned: false, running: false, worldId: null },
 ].map(podRosterEntry);
 
 test('the roster lists every individual with its own session, pod state and selection, never another row\'s', () => {
@@ -30,10 +30,12 @@ test('the roster lists every individual with its own session, pod state and sele
 });
 
 test('a row command reply refreshes exactly that fly\'s roster entry', () => {
-  const reply = { individualId: 'fly-a', sessionId: 'session-a', visitor: { phase: 'returning', owned: true, running: false, worldId: 'garden-world' } };
+  const reply = { individualId: 'fly-a', sessionId: 'session-a', visitor: { ...health[0], phase: 'returning', running: false } };
   const merged = mergeRosterReply(health, reply);
   assert.deepEqual(merged.map(entry => [entry.individualId, entry.phase, entry.worldId]), [['fly-a', 'returning', 'garden-world'], ['fly-b', 'home', null]]);
   assert.equal(merged[1], health[1], 'the reply for A never touches B');
+  const readmitted = [{ ...health[0], visitGeneration: 2, visitEpoch: 'new' }, health[1]];
+  assert.equal(mergeRosterReply(readmitted, reply), readmitted);
   // A fly the health read has not listed yet is added rather than lost.
   assert.deepEqual(mergeRosterReply([], reply).map(entry => entry.phase), ['returning']);
   // Malformed replies change nothing.
@@ -61,14 +63,16 @@ test('arrow, Home and End keys move the roving selection and wrap; other keys do
 
 test('a row command binds to that row\'s individual and listed session; unloaded or sessionless rows cannot be commanded', () => {
   const rows = buildFlyRoster({ individuals, visitorRoster: health, selectedId: 'fly-a' });
-  assert.deepEqual(rowCommandTarget(rows[0]), { individualId: 'fly-a', sessionId: 'session-a' });
-  assert.deepEqual(rowCommandTarget(rows[1]), { individualId: 'fly-b', sessionId: 'session-b' });
+  assert.deepEqual(rowCommandTarget(rows[0]), { individualId: 'fly-a', sessionId: 'session-a', visitor: { visitGeneration: 1, visitEpoch: 'epoch-a' } });
+  assert.deepEqual(rowCommandTarget(rows[1]), { individualId: 'fly-b', sessionId: 'session-b', visitor: { visitGeneration: 0, visitEpoch: null } });
   assert.equal(rowCommandTarget(rows[2]), null);
   assert.equal(rowCommandTarget({ ...rows[0], sessionId: null }), null);
   assert.deepEqual(rowVisitorActions(rows[0], { bridgeConfigured: true }), { target: rowCommandTarget(rows[0]), canReturn: true, canVisit: false });
   assert.deepEqual(rowVisitorActions(rows[1], { bridgeConfigured: true }), { target: rowCommandTarget(rows[1]), canReturn: false, canVisit: true });
   assert.deepEqual(rowVisitorActions(rows[1], { bridgeConfigured: false }), { target: rowCommandTarget(rows[1]), canReturn: false, canVisit: false });
   assert.deepEqual(rowVisitorActions(rows[2], { bridgeConfigured: true }), { target: null, canReturn: false, canVisit: false });
+  const blocked = { ...rows[1], pod: { ...rows[1].pod, phase: 'blocked' } };
+  assert.equal(rowVisitorActions(blocked, { bridgeConfigured: true }).canVisit, true);
   // Return stays available in every owned phase, including a stuck return, so a fly is never stranded.
   for (const phase of ['admission', 'departing', 'returning', 'reconnecting', 'disconnected', 'timed-out']) {
     const row = { ...rows[0], pod: { ...rows[0].pod, phase, owned: true } };

@@ -53,11 +53,12 @@ export function createManagedVisitorBridge({ authority, transport = createManage
     return structuredClone({ version: 1, individualId: id, available: config.enabled, phase: r?.phase ?? 'home',
       owned: r?.owned ?? false, running: r?.running ?? false, pending: r?.pending ?? null,
       reason: r?.reason ?? config.reason, configurationCode: config.code,
-      worldId: r?.worldId ?? null, visitEpoch: r?.lease?.epoch ?? null, expiresAt: r?.lease?.expiresAt ?? r?.cleanupBound ?? null,
+      worldId: r?.worldId ?? null, visitGeneration: r?.generation ?? 0, visitEpoch: r?.lease?.epoch ?? null,
+      expiresAt: r?.lease?.expiresAt ?? r?.cleanupBound ?? null,
       individualSessionId: r?.runtimeSession ?? null, lastTrace: r?.lastTrace ?? null,
       interactArmed: r?.interactArmed ?? false, lastInteraction: r?.lastInteraction ?? null,
-      interactionAvailable: negotiated === null ? null : negotiated.interactionAvailable,
-      patchObjects: (r?.patchObjects ?? negotiated?.patchObjects ?? []).map(object => object.objectId),
+      interactionAvailable: r?.owned ? r.patchObjects.length > 0 : negotiated?.interactionAvailable ?? null,
+      patchObjects: (r?.owned ? r.patchObjects : negotiated?.patchObjects ?? []).map(object => object.objectId),
       hostCapacity: negotiated === null ? null : negotiated.maxConcurrentVisitors,
       hostVisitors: ownedCount(), disclosure: DISCLOSURE });
   }
@@ -81,6 +82,12 @@ export function createManagedVisitorBridge({ authority, transport = createManage
     if (!exact(value, [...common, 'expiresAt', 'status', 'pose']) || !matches(r, value, false) || !validId(value.sessionId)
       || !validId(value.epoch) || value.status !== 'paused' || !integer(value.expiresAt) || value.expiresAt <= now()
       || value.expiresAt > now() + 30000 || !poseValid(value.pose)) throw failure();
+    // Never address a different fly's live session, even to clean up a bad grant.
+    // A rejected admission is canceled using only its original individual scope.
+    if (value.epoch === r.lastEpoch) throw failure();
+    for (const other of visits.values()) {
+      if (other.lease && (other.lease.sessionId === value.sessionId || other.lease.epoch === value.epoch)) throw failure();
+    }
     return structuredClone(value);
   }
   function validateAction(r, value, sequence, status) {
@@ -160,16 +167,25 @@ export function createManagedVisitorBridge({ authority, transport = createManage
     } catch (error) { r.phase = error.code === 'timed-out' ? 'timed-out' : 'disconnected'; r.reason = 'Remote cleanup is unconfirmed; local ownership remains paused.'; }
     return snapshot(r.id);
   }
-  async function admit(id, input) {
+  // A delayed disconnect belongs to the request's original owner, even if the
+  // same runtime has already returned and acquired a new grant.
+  function cancelVisit(r) {
+    if (!r.owned || visits.get(r.id) !== r) return Promise.resolve(snapshot(r.id));
+    r.cancelRequested = true;
+    return reconcile(r);
+  }
+  async function admit(id, input, onPending) {
     if (!validId(id) || !exact(input, ['worldId']) || !validId(input.worldId)) throw visitorFailure('invalid-request', 'Invalid visitor admission request.');
-    if (visits.get(id)?.owned) throw visitorFailure('already-owned', 'An admission or visitor return already owns this individual.');
+    const previous = visits.get(id);
+    if (previous?.owned) throw visitorFailure('already-owned', 'An admission or visitor return already owns this individual.');
     if (!transport.enabled) throw disabled();
     // Refuse before any claim so an existing visit is never paused or disturbed by a rejected second admission.
     if (ownedCount() >= hostCapacity()) throw visitorFailure('host-capacity',
       `Host negotiated ${hostCapacity()} concurrent managed visitor${hostCapacity() === 1 ? '' : 's'}; the existing visit was left undisturbed.`);
     if (visits.size >= 64 && !visits.has(id)) throw visitorFailure('capacity', 'Visitor bridge identity capacity reached.');
     const handle = authority.claim(id, randomUUID()), state = handle.snapshot();
-    const r = { id, handle, owned: true, runtimeSession: state.sessionId, worldId: input.worldId, lease: null,
+    const r = { id, handle, owned: true, generation: (previous?.generation ?? 0) + 1, lastEpoch: previous?.lastEpoch,
+      runtimeSession: state.sessionId, worldId: input.worldId, lease: null,
       phase: 'admission', reason: 'Requesting explicit paused admission.', pending: 'admission', running: false,
       cancelRequested: false, sequence: -1, frameId: -1, cleanupBound: null, nextCleanupAt: 0, returnAction: 'pause', lastTrace: null,
       interactArmed: false, lastInteraction: null, patchObjects: [], interactionEffects: [] };
@@ -177,6 +193,7 @@ export function createManagedVisitorBridge({ authority, transport = createManage
     let attempted = false;
     try {
       if (state.source !== 'fixture' || !current(r)) throw visitorFailure('unsupported', 'Only an exclusively owned loaded fixture can visit.');
+      onPending?.(() => cancelVisit(r));
       await capabilities(id, input.worldId);
       // Re-check against the freshly negotiated limit; the host may have lowered it since the cached read.
       if (ownedCount() > hostCapacity()) throw visitorFailure('host-capacity',
@@ -186,7 +203,7 @@ export function createManagedVisitorBridge({ authority, transport = createManage
       attempted = true;
       r.phase = 'departing'; r.reason = 'Scoped departure requested; the host has not acknowledged a body yet.';
       const response = await transport.admit({ ...originalScope(r), body: 'fly-v1', ttlMs: 30000 });
-      r.lease = validLease(r, response); r.cleanupBound = r.lease.expiresAt;
+      r.lease = validLease(r, response); r.lastEpoch = r.lease.epoch; r.cleanupBound = r.lease.expiresAt;
       if (!current(r) || r.cancelRequested) throw visitorFailure('canceled', 'Visitor admission superseded.');
       r.phase = 'visiting'; r.reason = 'Host acknowledged admission; visitor and local fixture remain paused.';
     } catch (error) {
@@ -202,7 +219,7 @@ export function createManagedVisitorBridge({ authority, transport = createManage
     return snapshot(id);
   }
   function record(id) { const r = visits.get(id); if (!r?.owned) throw visitorFailure('unavailable', 'No owned visitor session for this individual.'); return r; }
-  async function control(id, action) {
+  async function control(id, action, onPending) {
     if (!['start', 'pause', 'rest', 'home', 'interact'].includes(action)) throw visitorFailure('invalid-request', 'Unknown visitor control.');
     const r = record(id); now();
     if (action === 'interact') {
@@ -226,6 +243,7 @@ export function createManagedVisitorBridge({ authority, transport = createManage
     }
     r.pending = action;
     try {
+      onPending?.(() => cancelVisit(r));
       const sequence = r.sequence + 1, status = { start: 'running', pause: 'paused', rest: 'resting' }[action];
       const result = await transport.action(r.lease.sessionId, { ...scope(r), sequence, action: { type: action } });
       validateAction(r, result, sequence, status);
@@ -281,7 +299,7 @@ export function createManagedVisitorBridge({ authority, transport = createManage
     finally { r.pending = null; }
     return reconcile(r);
   }
-  async function lifecycle(id) { const r = visits.get(id); if (!r?.owned) return snapshot(id); r.cancelRequested = true; return reconcile(r); }
+  async function lifecycle(id) { const r = visits.get(id); return r ? cancelVisit(r) : snapshot(id); }
   return { snapshot, capabilities, admit, control, tick, lifecycle, configuration,
     disconnectAll: () => Promise.allSettled([...visits.values()].filter(r => r.owned).map(r => lifecycle(r.id))) };
 }

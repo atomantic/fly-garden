@@ -11,7 +11,7 @@ const APP_ID = 'integration-fixture';
  *   is a hard per-lease bound independent of polling speed.
  */
 export function createPairedHostDouble(individualIds, { capacity = 2, observationLimit = 400 } = {}) {
-  const approved = new Set(individualIds);
+  const approved = new Map(individualIds.map(id => [id, 0]));
   const leases = new Map(), faults = new Map(), steps = new Map(), epochs = new Map();
   let hostMode = 'supported', serial = 0, calls = 0, admits = 0, leaves = 0, scopeViolations = 0;
 
@@ -34,7 +34,7 @@ export function createPairedHostDouble(individualIds, { capacity = 2, observatio
       calls++;
       if (unreachable()) throw new Error('Synthetic host unreachable.');
       return { version: 1, appId: APP_ID, available: true,
-        individualIds: hostMode === 'denied' ? [] : [...approved], worldIds: ['fixture-world'],
+        individualIds: hostMode === 'denied' ? [] : [...approved.keys()], worldIds: ['fixture-world'],
         contract: { version: 1, expiryEnforced: true, admissionDeadline: true, bodies: ['fly-v1'],
           actions: ['start', 'pause', 'rest', 'move', 'leave', 'interact'],
           ...(capacity === null ? {} : { maxConcurrentVisitors: capacity }),
@@ -79,7 +79,7 @@ export function createPairedHostDouble(individualIds, { capacity = 2, observatio
         ...(peer ? { individualId: peer.individualId, individualSessionId: peer.individualSessionId } : {}),
         epoch: fault === 'stale-epoch' ? 'fixture-expired-epoch' : input.epoch,
         frameId: ++record.frame, capturedAtMs: Date.now(),
-        camera: 'controller', width: 8, height: 4, rgb: Array(96).fill(0), pose: record.lease.pose,
+        camera: 'controller', width: 8, height: 4, rgb: Array(96).fill(approved.get(record.lease.individualId)), pose: record.lease.pose,
         sensorySource: 'engineered-gentle-patch-spatial-proxy-v1' };
     },
     async leave(id, input) {
@@ -96,7 +96,7 @@ export function createPairedHostDouble(individualIds, { capacity = 2, observatio
   };
   const leased = () => [...leases.values()].map(record => record.lease.individualId).sort();
   return { transport,
-    allow(individualId) { approved.add(individualId); },
+    allow(individualId, gray = 0) { approved.set(individualId, gray); },
     /** Host-wide: 'supported' | 'disconnect' (observations fail, cleanup still confirms) | 'unreachable' (everything fails). */
     setHostMode(value) { hostMode = value; },
     /** Per individual: 'revoked' | 'peer-scope' | 'stale-epoch'. Another individual's lease is never touched. */

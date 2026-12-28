@@ -1,3 +1,5 @@
+import { visitScope } from '../../shared/visitor-scope.js';
+
 /** Single source of truth for managed-visitor phase presentation.
  *
  * The teleport pod is a decorative illustration of a disclosed engineered bridge.
@@ -45,5 +47,5 @@ export function podRosterEntry(entry) {
   return { individualId: typeof entry?.individualId === 'string' ? entry.individualId : '',
     phase: pod.phase, tone: pod.tone, label: pod.label,
     owned: Boolean(entry?.owned), running: Boolean(entry?.running),
-    worldId: pod.destination };
+    worldId: pod.destination, ...visitScope(entry ?? {}) };
 }
