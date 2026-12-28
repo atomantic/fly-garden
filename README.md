@@ -31,6 +31,11 @@ once, serve the production build on loopback port 8792 with their own empty iden
 part of `npm test` or continuous integration. Recorded results are in
 [observatory accessibility](docs/OBSERVATORY_ACCESSIBILITY.md).
 
+On the **Eidoverse** tab, open **Observe visitors together** to compare each admitted fixture’s
+last confirmed action without changing selection. The local drawings use independent samples.
+The [opt-in paired browser test](docs/PAIRED_FIXTURE_INTEGRATION.md#second-browser-observer)
+advances two disposable fixtures against a host double. Managed-host rendering remains unverified.
+
 The headless shell rasterizes in software and has no display, so its frame cadence and redraw throughput are
 not a real machine's. Setting `FLY_GARDEN_CDP_ENDPOINT` to the DevTools Protocol endpoint of an already
 running browser, for example `FLY_GARDEN_CDP_ENDPOINT=http://127.0.0.1:9222 npm run test:browser`, runs the

@@ -71,8 +71,9 @@ scope has the numbers here to argue from.
 Run with `npm run test:browser` (Playwright 1.63.0, pinned; deliberately not part of `npm test` and not added
 to CI, which has no browser runner). Specs live in `tests/browser/`. The command builds the client, serves it
 with `node server/index.js` on loopback port 8792 using its own empty identity directory, and makes no request
-off the loopback interface. Nothing in the suite creates, starts, advances, checkpoints or steers an
-individual.
+off the loopback interface. The default suite starts no simulation. The opt-in resident check
+loads a paused fixture. The [paired observer check](PAIRED_FIXTURE_INTEGRATION.md#second-browser-observer)
+advances two disposable fixtures on its own server only with `FLY_GARDEN_BROWSER_PAIR=1`.
 
 Executed September 12, 2026 on the local Apple Silicon machine against revision
 `eb18466927a7f81f2341004e48bc9b5a87004409` plus this branch, using Chrome Headless Shell 153.0.8010.12
@@ -236,6 +237,10 @@ shows an alert on the correct row, leaves the selection unchanged and sends zero
 On the 2026-12-28 run all four roster specs passed in the full loopback suite (37 passed, six opt-in
 skips). An earlier focused attempt under load timed out waiting for the initial rows in two cases.
 The suite used its existing deadlines throughout.
+
+At `4bc058d` all five roster cases passed. The fifth interrupted the health read, checked that
+the visiting row reported unavailable status and offered no action, and verified that Return
+reappeared after recovery. The browser sent zero visitor commands in that case.
 
 | Check | Result |
 | --- | --- |

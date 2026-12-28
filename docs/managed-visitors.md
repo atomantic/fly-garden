@@ -135,6 +135,11 @@ A reply refreshes that row at once and restarts the pod read, so the roster neve
 began before the command was applied. A fly whose own visitor panel is open keeps its controls there,
 so each target has one command surface at a time.
 
+If health omits a resident, duplicates its ID or returns an incompatible pod, that row shows
+**POD STATUS UNAVAILABLE** and waits for a new read. Losing a status read cannot prove a return.
+An in-flight command keeps its original runtime key. The selected panel reads individual state
+separately, so it can still offer Return when its own read succeeds.
+
 `tests/browser/fly-roster.spec.js` (Playwright project `fly-roster`) measures this in Chromium with
 every visitor and language route fulfilled on loopback by the spec itself: keyboard selection, the
 visible focus outline, per-row commands posting to their own fly and session while the other fly is
@@ -213,9 +218,22 @@ The away habitat now includes a local SVG projection of the acknowledged visitor
 
 `client/src/visitor-preview.js` accepts a trace only when the visitor is currently `visiting`, the individual and runtime session match, and the visit epoch matches. It rejects malformed poses, motors, sources, actions, or interaction acknowledgments; it does not retain or expose patch object coordinates. `VisitorPatchPreview.jsx` maps only the bounded host-confirmed pose into a local drawing and labels the result as a restricted scene projection. The displayed pose is never sent to the controller, and a returned or re-admitted fly cannot inherit the previous epoch's marker.
 
-This slice deliberately does not fabricate retinal pixels, host presence, a biological camera, creative output, chat, or a live PortOS-managed journey. Those require the separate Eidoverse and PortOS renderer/capability work described in the issue. The local projection is useful evidence that the Fly Garden side can show a distinct, scoped visitor state, but it is not evidence that another human saw the host's body or that the fly learned, intended, or experienced anything.
+On **Eidoverse**, expand **Observe visitors together** to watch the last confirmation for every
+visiting resident. Each panel uses the existing browser-local visitor GET without discovery.
+The reader waits 500 ms after each response and stops on collapse, departure or tab change.
+Separate clocks and worlds stay separate. A sample may miss a brief interaction. The drawing
+never interpolates peer motion or supplies input to a controller.
 
-Validation for this slice is in `server/visitor-preview.test.js` and `server/managed-visitor-ui.test.js`; run the full suite and production build before publication. The remaining #10 reconciliation is: deliver and verify the nonhumanoid host renderer and actual observer/camera path in the Eidoverse repository, implement any explicitly scoped creative/chat forwarding there, and run an authorized managed-host journey with a human observer. Until then this work remains a local-contract partial and uses `Refs #10`, not `Closes #10`.
+Each reader matches the roster ID, runtime session, world, admission generation and visit epoch.
+It checks the trace and any current interaction against the same identity, session and epoch.
+A failed read, a two-second read timeout or a lower frame number hides that marker. A paused fly
+can keep the same frame. The GET includes server time `readAtMs`. The display subtracts the
+entire round trip from `expiresAt - readAtMs` and schedules removal at that conservative bound.
+This display check grants no authority. The bridge enforces the actual lease.
+
+See [second browser evidence](PAIRED_FIXTURE_INTEGRATION.md#second-browser-observer) and
+`server/visitor-preview.test.js`. The host renderer and real observer path remain tracked in
+[#101](https://github.com/atomantic/fly-garden/issues/101).
 
 ## Validation and limits
 

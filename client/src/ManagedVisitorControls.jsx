@@ -11,7 +11,7 @@ export default function ManagedVisitorControls({ state, disabled = false, onMuta
   return <section className="card content-panel visitor-controls" aria-label="Managed Eidoverse visitor">
     <span className="eyebrow">EXPLICIT LOCAL VISITOR / SYNTHETIC FIXTURE</span>
     <h2>A scoped visit, with a way home.</h2>
-    <p>Neural state stays here. The host renders an original fly body and supplies a disclosed geometric flower projection. This is not rendered vision, a humanoid avatar, retained learning or a claim about experience.</p>
+    <p>Neural state stays here. The bridge requests a fly body and uses an engineered spatial projection. Local markers cannot confirm what another person sees in Eidoverse or establish biological vision, learning or experience.</p>
     <p role="status"><strong>{pod.phase}</strong> · {pod.label}{pod.destination ? ` · ${pod.destination}` : ''}{visitor?.running ? ' · running' : ' · paused'}{visitor?.pending ? ` · ${visitor.pending} pending` : ''}</p>
     {['departing', 'reconnecting'].includes(pod.phase) && <p>{pod.phase === 'departing'
       ? 'Departure was requested. The host has not acknowledged a body; nothing has arrived and the local fixture stays paused.'
