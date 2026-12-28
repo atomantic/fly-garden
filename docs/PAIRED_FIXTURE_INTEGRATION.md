@@ -132,16 +132,31 @@ never republishes server response text; refusals appear as fixed harness-owned c
 ## Recorded run
 
 The [recorded result](../research/results/fixture-http-paired-integration.json) used clean revision
-`b2873d5` on Node 26.10.0, Darwin arm64. All 15 fixture checks passed in 4.8 s of wall time. The two
-flies were stepped from 13 to 27 (A, 70 simulated ms) and 12 to 36 (B, 120 simulated ms) fixture ticks; the host double issued nine
-leases across the run (six for A, three for B, all with distinct epochs) and recorded zero requests
-outside any lease's scope. Both flies spent an identical bounded nectar reservation before the first
-visit, and each made exactly one chat request to the synthetic provider before the late-reply
-check. FR-36 and FR-39 are unavailable, and FR-37, FR-38 and FR-40 are partial, for the reasons
-tabulated above. Everything in this document is fixture-scoped evidence; see
-[requirement evidence](REQUIREMENT_EVIDENCE.md) for the matrix and its known gates.
+`47c4cea` on Node 26.15.1, Darwin arm64. All 16 fixture checks passed in 5.204 seconds of wall time.
+The paired interval covered ticks 14–30 for A (16 host steps, 80 simulated ms) and 13–39 for B
+(3 independent home steps and 23 host steps, 130 simulated ms). Both replays matched exactly.
+Across this interval the double issued nine distinct epochs and counted zero requests outside a
+lease's scope. Each fly made one chat request before the late-reply check. A's canceled second
+request still counted against its own budget. Both artifacts had zero creative events.
 
-Issue #21 stays open for the live PortOS/Eidoverse both-visiting run, host-published capacity, a
-rendered second observer, and paired RNG and learning continuity. The admin-UI per-fly roster with
-keyboard selection and browser-level late-reply attribution is recorded in
-[observatory accessibility](OBSERVATORY_ACCESSIBILITY.md).
+Earlier diagnostic attempts under heavy load failed with HTTP 409 during frame delivery. The
+harness now uses acknowledged frame states to avoid redundant reads and submits the independent
+camera requests together. The 250 ms input deadline still applies. The successful run does not
+establish reliability or sustained performance under load.
+
+FR-36 remains unavailable and FR-37 through FR-40 are partial in this run. See the
+[requirement evidence matrix](REQUIREMENT_EVIDENCE.md) for the broader historical inventory and
+[observatory accessibility](OBSERVATORY_ACCESSIBILITY.md) for keyboard selection and request attribution.
+
+## Remaining managed-host evidence
+
+Issue #21 still needs a supported managed host with owner-approved access for two distinct IDs
+in one world. Coordinate the production broker and renderer through
+[#9](https://github.com/atomantic/fly-garden/issues/9) and
+[#101](https://github.com/atomantic/fly-garden/issues/101), and the baseline through
+[#16](https://github.com/atomantic/fly-garden/issues/16). Record the running versions and negotiated
+capacity, verify separate rendered presence, actions and returns with a second observer, and keep
+credentials and neural data local. The earlier [isolated sequencer run](LIVE_VISITOR_FIXTURE_EVIDENCE.md)
+confirmed concurrent presence messages only. RNG and retained learning need an eligible model and
+a reviewed protocol before they can be tested. The [negative evaluation](BENIGN_LEARNING_RESULT.md)
+executed zero trials.

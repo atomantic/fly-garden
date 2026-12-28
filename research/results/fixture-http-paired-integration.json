@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "scope": "synthetic-fixture-http-paired-integration",
-  "disclosure": "Two independent synthetic fixtures, an in-process host double and a synthetic provider double; not a live Eidoverse, rendered garden, shared habitat, learning or biological acceptance.",
+  "disclosure": "Two synthetic fixtures, one shared barrier before separation and independent visits to an in-process host double. No live Eidoverse, rendered garden, real provider, learning or biological acceptance.",
   "provenance": {
-    "revision": "b2873d55735c49ccd0c2c71092a33cc3794051a5",
+    "revision": "47c4cea1e011e700ffe753bd75d5df78caf85d97",
     "dirty": false,
-    "node": "v26.10.0",
+    "node": "v26.15.1",
     "platform": "darwin",
     "architecture": "arm64",
     "dataset": {
@@ -16,8 +16,8 @@
     "host": "in-process-synthetic-paired-double-v1",
     "languageProvider": "in-process-synthetic-provider-double-v1",
     "dependencyLockSha256": "61de02d29c615ee7948dc99d7cc09d49ddcf264c59906ec9b3724dcb48754dda",
-    "harnessSha256": "6966b556464fe06edfd8188bf33c2d66e683d21c1428297da53f53613373d9f4",
-    "hostDoubleSha256": "86912fe9f9a5f61c229352865646bea3201f769d03b12f61cb382780beb99566"
+    "harnessSha256": "3b1660dd12c7de3c460db027269493f7ee6450cdc42bcfcf3a8f92c24b943843",
+    "hostDoubleSha256": "283e61d9279ef7fa6b49270e1e52287ab9032e2e81e2e2d94b1dfc3bb8577640"
   },
   "checks": [
     {
@@ -36,6 +36,19 @@
       }
     },
     {
+      "id": "shared-pair-pauses-and-separates-before-departure",
+      "outcome": "pass",
+      "evidence": {
+        "admissionWhileCoupledRefused": true,
+        "committedWorldMs": 5,
+        "missingMemberBatchRefused": true,
+        "staleInputPausedBoth": true,
+        "oldEpochRefused": true,
+        "explicitSeparationPreservedBothNeuralStates": true,
+        "hostCalls": 0
+      }
+    },
+    {
       "id": "home-state-per-individual",
       "outcome": "pass",
       "evidence": {
@@ -49,15 +62,15 @@
             "formats": {
               "mid": {
                 "bytes": 1798,
-                "sha256": "de5dd8e360d1ab3f673d90430bf5735d2efd263f6d27b4576ced4713f0fd38b2"
+                "sha256": "70eae8afaad49452866b1851eb9f9c98e4aade169b6733ae01684308fd23932d"
               },
               "svg": {
                 "bytes": 2156,
-                "sha256": "e4c4106dd2d4575df87a92bee9aaada461d22113275f64ceedbe01a719c5f3aa"
+                "sha256": "d3710ac9373f769e6c2c14adee4cada3b52084a4ed1c3c245866ebb739a343d5"
               },
               "png": {
                 "bytes": 6912,
-                "sha256": "26403618adcd5eb9ac2bfd865e4b3a8bf5c27d07cbd385178a9032763c8c9c4d"
+                "sha256": "94743fb8add126e10a931e96f606056df75f8120708a3bf43adee09e9fc82079"
               }
             }
           },
@@ -67,15 +80,15 @@
             "formats": {
               "mid": {
                 "bytes": 1798,
-                "sha256": "f685922cca7b6bc91f35545f64b97c1a1623e6fae6f8acfec9a257a2f18b7763"
+                "sha256": "004bcf1d6d4e42f419b6eaf73e01fd5b72a8e1557a37c94589d3de39088cd788"
               },
               "svg": {
                 "bytes": 2156,
-                "sha256": "ba6a6ef277101ddf37ad83741dc441b7575546e58278a47f6fabe0bb75f71df9"
+                "sha256": "2f60b77afac6709c56ff543226f82019a92fa8d5d1419e97b54eb5b8c37b2834"
               },
               "png": {
-                "bytes": 6910,
-                "sha256": "1081188a9248e0e69d6b2f2862205eba25a93d6d0f0c35f2f933c598b5cd8beb"
+                "bytes": 6912,
+                "sha256": "615a4de534d599b0e1f3579295d0acb3d8658dc422c0a276b52b329090f4b0f4"
               }
             }
           }
@@ -144,6 +157,7 @@
       "evidence": {
         "visitor": "A",
         "atHome": "B",
+        "separatedControllerRefused": true,
         "homeControlsStayAvailableForB": true,
         "awayFlyDidNotStep": true,
         "localControlOfAwayFlyRefused": true,
@@ -166,6 +180,7 @@
         ],
         "distinctIndividuals": true,
         "tracesAttributedToOwnIndividualEpochAndSession": true,
+        "settledInteractionAttributedPerFly": true,
         "hostLeases": 2,
         "ticksAdvanced": {
           "A": 3,
@@ -209,6 +224,7 @@
       "id": "independent-return-in-both-directions",
       "outcome": "pass",
       "evidence": {
+        "previousVisitReturnRefused": true,
         "bReturnedWhileAVisitedAndKeptStepping": true,
         "aReturnedLastFromItsOwnFreshGrant": true,
         "noLeasesRemain": true,
@@ -244,25 +260,43 @@
         "identityAndSessionPreservedPerFly": true,
         "checkpointLineagePreservedPerFly": true,
         "stimulusLedgerPreservedPerFly": true,
+        "neuralReplay": {
+          "exactMatch": true,
+          "tolerance": 0,
+          "fields": [
+            "tick",
+            "potentials",
+            "firing",
+            "spikeHistory"
+          ],
+          "homeSteps": {
+            "A": 0,
+            "B": 3
+          },
+          "hostRasterGray": {
+            "A": 32,
+            "B": 160
+          }
+        },
         "chemicalCooldownsDecayedExactlyWithSimulatedTime": true,
         "noRestoreDuringAnyVisit": true,
         "simulatedMsElapsed": {
-          "A": 70,
-          "B": 120
+          "A": 80,
+          "B": 130
         },
         "ticksBeforeAndAfter": {
           "A": [
-            13,
-            27
+            14,
+            30
           ],
           "B": [
-            12,
-            36
+            13,
+            39
           ]
         },
         "hostSteps": {
-          "A": 14,
-          "B": 21
+          "A": 16,
+          "B": 23
         },
         "epochsIssued": {
           "A": [
@@ -287,9 +321,13 @@
           "plasticity",
           "refractory",
           "delayBuffers",
-          "embodiment"
+          "embodiment",
+          "plasticityGains",
+          "eligibilityTraces",
+          "worldPhase",
+          "bodyPose"
         ],
-        "note": "RNG, plasticity, refractory state, delay buffers and embodiment are recorded as unsupported nulls; nothing about them was preserved or tested."
+        "note": "All listed unsupported fields were verified null in both saved and returned fixture payloads. No RNG or learned state exists to compare."
       }
     },
     {
@@ -357,6 +395,13 @@
       "outcome": "partial",
       "clauses": [
         {
+          "clause": "Exact replay of the supported neural dynamics from each pre-visit checkpoint",
+          "checks": [
+            "paired-round-trip-continuity"
+          ],
+          "outcome": "pass"
+        },
+        {
           "clause": "Isolated identity, session and checkpoint lineage per fly",
           "checks": [
             "home-state-per-individual",
@@ -390,12 +435,19 @@
     {
       "id": "FR-39",
       "scope": "synthetic-fixture-http",
-      "outcome": "unavailable",
+      "outcome": "partial",
       "clauses": [
         {
-          "clause": "Individuals couple only through declared senses and a synchronized world clock",
+          "clause": "Shared barrier, stale-input pause and explicit separation before any visit",
+          "checks": [
+            "shared-pair-pauses-and-separates-before-departure"
+          ],
+          "outcome": "pass"
+        },
+        {
+          "clause": "Rendered peer perception and coupled host observations",
           "outcome": "unavailable",
-          "reason": "No shared session is created; both flies run independently."
+          "reason": "Synthetic raster batches exercise the barrier only. Visitors run independently."
         }
       ]
     },
@@ -481,7 +533,7 @@
     {
       "id": "shared-habitat-coupling",
       "outcome": "unavailable",
-      "reason": "Both flies are independent residents. No shared session, synchronized barrier or coupled world clock is created."
+      "reason": "The shared barrier receives synthetic rasters. No rendered peer perception, mixed graph or host coupling is exercised."
     },
     {
       "id": "language-provider",
@@ -502,7 +554,7 @@
   "integrationAcceptance": "unavailable",
   "outcome": "pass",
   "timing": {
-    "wallMs": 4751,
+    "wallMs": 5204,
     "note": "Wall time of one run on the recorded machine with a 50 ms server scheduler; not a capacity, latency or throughput benchmark."
   }
 }
